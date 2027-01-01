@@ -5,18 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>milyan: an agent harness in Rust</title>
 <meta name="description" content="An agent harness in Rust that runs coding and security tasks in a sandbox, under guardrails, with every turn traced.">
+<meta property="og:title" content="milyan: an agent harness in Rust">
+<meta property="og:description" content="Runs coding and security tasks in a sandbox, under guardrails, with every turn traced.">
+<meta property="og:image" content="https://sinakm.github.io/milyan/social.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
 <script src="site.js" defer></script>
+<script src="name.js" defer></script>
 </head>
 <body>
 <header class="top"><div class="wrap">
-<a class="name" href="index.html" aria-current="page">milyan</a>
 <a href="benchmarks.html">Benchmarks</a>
 <a href="guide.html">Build guide</a>
 <a href="https://github.com/sinakm/milyan">GitHub</a>
 </div></header>
 <main>
+<div class="sign"><canvas id="name" width="140" height="58" role="img" aria-label="milyan, in solid letters with four squares"></canvas><noscript><img src="name.png" width="1260" height="522" alt="milyan"></noscript><button id="pause" type="button" hidden>Pause</button></div>
 <div class="hero"><div class="wrap">
 <h1>An agent harness that stays out of the model’s way</h1>
 <p class="lead">milyan is written in Rust. It runs coding and security tasks against any endpoint that speaks the OpenAI or Claude API, inside a sandbox, under guardrails, and traces every turn.</p>

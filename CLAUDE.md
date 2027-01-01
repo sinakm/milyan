@@ -19,6 +19,8 @@ GitHub Pages serves `docs/` from `main` at https://sinakm.github.io/milyan/. A p
 
 The pages are plain HTML, CSS and JavaScript with no build step. `style.css` is shared. `site.js` draws each chart from the table inside its `<figure data-chart="...">`, so change a number in the table only. Load nothing from other sites; the font is in `docs/fonts/`.
 
+The look is light only: white, black and red, with orange and yellow in the picture of the name. `name.js` draws that picture on the landing page. `logo.svg` is the small name with red squares, and `icon.svg` is the four squares in black, red, orange and yellow. `name.png` (README) and `social.png` (link previews) are still frames of the same picture: make them again when `name.js` changes.
+
 When a benchmark is run for publication:
 
 1. Commit its raw `results.jsonl` under `docs/benchmarks/`, and link it from `benchmarks.html`. Check it for private details first.

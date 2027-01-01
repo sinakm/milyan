@@ -1,4 +1,4 @@
-# milyan
+<h1><a href="https://sinakm.github.io/milyan/"><img src="docs/name.png" alt="milyan"></a></h1>
 
 An agent harness written in Rust. It runs coding and security tasks against any
 model endpoint that speaks the OpenAI API or the Claude API, inside a sandbox,
