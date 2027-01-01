@@ -1,0 +1,18 @@
+[package]
+name = "milyan-toolbox-protocol"
+description = "Request and response types shared by the harness and the toolbox"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+base64 = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

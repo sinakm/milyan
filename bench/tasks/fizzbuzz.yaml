@@ -1,0 +1,8 @@
+instruction: |
+  Write fizzbuzz.py in this workspace. Run with `python3 fizzbuzz.py`, it prints the numbers
+  1 to 15, one per line, with `fizz` in place of multiples of 3, `buzz` in place of multiples
+  of 5 and `fizzbuzz` in place of multiples of both. All lower case, nothing else printed.
+  Run it and check the output before you finish.
+check: |
+  test "$(python3 fizzbuzz.py | tr '\n' ' ')" = "1 2 fizz 4 buzz fizz 7 8 fizz buzz 11 fizz 13 14 fizzbuzz "
+timeoutSecs: 30

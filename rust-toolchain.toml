@@ -1,0 +1,5 @@
+[toolchain]
+channel = "1.101.0"
+components = ["clippy", "rustfmt"]
+# The toolbox is built for Linux containers of both architectures.
+targets = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"]

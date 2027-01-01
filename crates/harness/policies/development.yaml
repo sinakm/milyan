@@ -1,0 +1,18 @@
+# Development: for work on the harness itself, on your own machine.
+# Loose limits, every tool allowed, model-based checks off to save money.
+budget:
+  maxTokens: 2000000
+  maxUsd: 5
+  timeoutMinutes: 30
+  maxSubagentDepth: 2
+  maxParallelSubagents: 4
+sandbox:
+  allowedDrivers: [local, docker]
+tools:
+  allow: ["*"]
+egress:
+  allowHosts: ["*"]
+checks:
+  injection_detector: false
+  completion_verifier: false
+  objective_drift: false

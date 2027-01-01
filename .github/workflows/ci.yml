@@ -1,0 +1,90 @@
+name: ci
+
+on:
+  push:
+    branches: [main, harness-boilerplate]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      # Installs the version pinned in rust-toolchain.toml, with clippy, rustfmt
+      # and the Linux targets the toolbox is built for.
+      - name: Install Rust toolchain
+        run: rustup toolchain install
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Build the toolbox
+        run: scripts/build-toolbox.sh
+      - name: Test
+        # The runner has a Docker engine and the toolbox was just built, so
+        # the container tests must run, those with a toolbox among them.
+        env:
+          MILYAN_REQUIRE_DOCKER: "1"
+          MILYAN_TOOLBOX_DIR: ${{ github.workspace }}/target/toolbox-dist
+        run: cargo test --workspace --locked
+
+  # The Kubernetes sandbox against a real cluster, made here with kind. Its
+  # network plugin enforces network policies, which the driver checks.
+  kubernetes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Rust toolchain
+        run: rustup toolchain install
+      - name: Build the toolbox
+        run: scripts/build-toolbox.sh
+      - name: Start a cluster
+        run: kind create cluster --name milyan --wait 120s
+      - name: Test against the cluster
+        env:
+          MILYAN_REQUIRE_KUBERNETES: "1"
+          MILYAN_KUBE_CONTEXT: kind-milyan
+          MILYAN_TOOLBOX_DIR: ${{ github.workspace }}/target/toolbox-dist
+        run: |
+          cargo test --locked -p milyan --test kubernetes_sandbox
+          cargo test --locked -p milyan --test cli_run in_a_pod
+          cargo test --locked -p milyan --test sweep
+
+  # The Terminal-Bench adapter against the real dataset: the reference
+  # solution of two small tasks must be scored as solved, and the untouched
+  # task as not solved. Needs an x86-64 machine: the task images have no
+  # other build.
+  terminal-bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Rust toolchain
+        run: rustup toolchain install
+      - name: Fetch the dataset
+        # Pinned, so a change to the dataset cannot fail this job.
+        run: |
+          git init -q "$RUNNER_TEMP/terminal-bench-2"
+          cd "$RUNNER_TEMP/terminal-bench-2"
+          git fetch -q --depth 1 https://github.com/laude-institute/terminal-bench-2 2fd12b88aafdd04a52c298e3940bcb189f9766d6
+          git checkout -q FETCH_HEAD
+      - name: Build the toolbox
+        run: scripts/build-toolbox.sh
+      - name: Score reference solutions
+        # Through the toolbox: the task images are where it must work.
+        env:
+          MILYAN_REQUIRE_DOCKER: "1"
+          MILYAN_TOOLBOX_DIR: ${{ github.workspace }}/target/toolbox-dist
+          MILYAN_TERMINAL_BENCH_TASKS: fix-git,regex-log
+        run: |
+          MILYAN_TERMINAL_BENCH_DIR="$RUNNER_TEMP/terminal-bench-2" \
+            cargo test --locked -p milyan --test terminal_bench reference_solutions -- --nocapture

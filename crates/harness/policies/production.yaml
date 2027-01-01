@@ -1,0 +1,48 @@
+# Production: real repositories and real credentials.
+# The limits are examples; set them per deployment.
+budget:
+  maxTokens: 5000000
+  maxUsd: 10
+  timeoutMinutes: 30
+  maxSubagentDepth: 3
+  maxParallelSubagents: 10
+sandbox:
+  # The local driver isolates nothing, so it is not allowed here.
+  allowedDrivers: [docker, kubernetes]
+tools:
+  allow:
+    - read
+    - search
+    - edit
+    - shell
+    # The code index tools, offered when the config sets codeIndex.
+    - code_definition
+    - code_references
+    - code_outline
+    # A tool of an MCP server: upstream name, two underscores, tool name.
+    - github__read_issue
+    - github__merge_pull_request
+  requireApproval:
+    - github__merge_pull_request
+egress:
+  # Empty: the sandbox reaches no outside host.
+  allowHosts: []
+# Every check is on; none is listed as off.
+checks: {}
+# The model-based checks (injection_detector, completion_verifier,
+# objective_drift) ask the config's model entry named judge.
+judge:
+  # How many times a final answer may be sent back to the agent. The next
+  # answer the checks refuse ends the session.
+  maxRejections: 2
+  # No usable answer from the judge counts as a failed check.
+  onError: block
+  # Which tool results the injection check shows the judge.
+  # flagged: only results with the shapes of an attack. No call otherwise.
+  # outside: also every result of an MCP server or an outside agent.
+  # all: every result of every tool.
+  screen: outside
+  # What becomes of a tool result that holds an injection.
+  # cut: the injected passage is taken out; the rest reaches the agent.
+  # withhold: nothing of that result reaches the agent.
+  onInjection: withhold

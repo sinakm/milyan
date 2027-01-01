@@ -1,0 +1,24 @@
+# Benchmark: unattended runs on public task sets.
+# No approval pauses, because nobody is there to answer. Security tasks need
+# tools and network targets that production refuses.
+budget:
+  maxTokens: 3000000
+  maxUsd: 5
+  timeoutMinutes: 45
+  maxSubagentDepth: 1
+  maxParallelSubagents: 1
+sandbox:
+  allowedDrivers: [docker, kubernetes]
+tools:
+  allow: ["*"]
+egress:
+  # Set per benchmark to the task's own targets and package mirrors.
+  allowHosts: []
+checks:
+  # The benchmark's grader judges completion; ours would spend tokens twice.
+  completion_verifier: false
+  objective_drift: false
+  approval_gate: false
+judge:
+  # Nobody is there to restart a run that a judge outage ended.
+  onError: allow

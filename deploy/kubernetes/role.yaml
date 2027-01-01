@@ -1,0 +1,30 @@
+# What the person or service that runs milyan needs in the namespace its
+# sessions go to. Apply it there and bind it:
+#
+#   kubectl --namespace <namespace> apply -f deploy/kubernetes/role.yaml
+#   kubectl --namespace <namespace> create rolebinding milyan-sandbox \
+#     --role milyan-sandbox --user <who runs milyan>
+#
+# Nothing here reaches past the namespace: no nodes, no secrets, no other
+# namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: milyan-sandbox
+rules:
+  # One pod per session, and one for its egress proxy.
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, get, list, delete]
+  # Commands, files and the toolbox all go through exec.
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create, get]
+  # Read when the egress proxy does not start.
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+  # The policies that close a session's network.
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [create, get, list, delete]

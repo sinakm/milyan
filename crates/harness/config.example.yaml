@@ -1,0 +1,107 @@
+# Example config. Copy it, then set the URLs and model ids.
+# Secret names below are looked up by the secret broker; no value goes here.
+tenant: local
+policy: policies/development.yaml
+
+# How a session keeps its history inside the context window. These are the
+# defaults. First old tool results are cleared; when that is not enough and
+# `summarise` is true, the model writes a summary of the oldest messages.
+context:
+  compactAtPercent: 80
+  summarise: true
+
+# Give the model the code index tools: definition, references and outline.
+# They read the syntax of Rust, Python, JavaScript, TypeScript, Go, Java, C
+# and C++ files. Off unless set.
+codeIndex: false
+
+models:
+  - name: main
+    dialect: anthropic
+    baseUrl: https://gateway.example/v1
+    apiKeyRef: MAIN_MODEL_KEY
+    model: your-model-id
+    limits:
+      maxInFlight: 4
+      requestsPerMinute: 50
+      tokensPerMinute: 400000
+    # The model's context window in tokens. With it, a session shrinks its
+    # history before the window is full. Without it, never.
+    contextWindow: 200000
+  # The model-based checks of the policy ask the entry named judge:
+  # injection_detector, completion_verifier, objective_drift. Without this
+  # entry those checks do nothing. Its calls count against the session's
+  # budget.
+  - name: judge
+    dialect: openai
+    baseUrl: https://gateway.example/v1
+    apiKeyRef: JUDGE_MODEL_KEY
+    model: your-cheaper-model-id
+
+sandbox:
+  driver: docker
+  image: ubuntu:24.04
+  # For driver: kubernetes, name the cluster and the namespace. The context
+  # is never taken from the kubeconfig's current one.
+  # kubernetes:
+  #   context: my-cluster
+  #   namespace: agents-team-a
+
+# MCP servers run beside the harness, not in the sandbox. A tool reaches
+# the model as <upstream name>__<tool name>.
+mcp:
+  # regular: every tool definition goes with every model call.
+  # deferred: the model sees tool names and asks for the definitions it needs.
+  # flowcortex: one upstream, the FlowCortex gateway, ranks tools for a goal.
+  mode: regular
+  upstreams:
+    # A child process. It gets PATH, HOME and a few more variables of the
+    # harness, and the ones set here.
+    - name: github
+      command: github-mcp-server
+      args: [stdio]
+      env:
+        - name: GITHUB_TOOLSETS
+          value: issues,pull_requests
+        - name: GITHUB_PERSONAL_ACCESS_TOKEN
+          secretRef: GITHUB_TOKEN
+    # A server over HTTP.
+    - name: docs
+      url: https://mcp.example/docs
+      # One tool call may take this long. Not set: 120.
+      callTimeoutSeconds: 300
+      headers:
+        - name: authorization
+          secretRef: DOCS_TOKEN
+          value: Bearer {secret}
+
+# Credentials are removed from text before the model sees it: every tool
+# result, and the task. The secrets this file names are always removed.
+# These are the rules for credentials it does not name, found by their
+# shape. The built-in rules: private-key, aws-access-key, github-token,
+# slack-token, anthropic-key, openai-key, google-api-key, stripe-key, jwt,
+# authorization-header, url-password, assignment.
+redaction:
+  builtin: true
+  # Built-in rules to leave out, when a repository's own files trip one.
+  disable: []
+  # Rules of your own. A capture group named `secret` marks the part to
+  # remove; without one the whole match goes.
+  rules:
+    - name: internal-token
+      regex: 'itk_[A-Za-z0-9]{32}'
+
+# Outside agents that speak the A2A protocol. Each is one tool for the
+# model, a2a_<name>. The agent's card is read from
+# <url>/.well-known/agent-card.json.
+a2a:
+  - name: reviewer
+    url: https://agents.example/reviewer
+    # Sent as "Authorization: Bearer <key>". For another header, use
+    # `headers`, as for an MCP server.
+    secretRef: REVIEWER_KEY
+    description: Reviews a diff and lists problems.
+    # Optional. The longest one task may take. Not set: 300.
+    # timeoutSeconds: 300
+    # Optional. "1.0" or "0.3": do not read the card, send to `url` as it is.
+    # protocolVersion: "1.0"

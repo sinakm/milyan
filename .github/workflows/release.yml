@@ -1,0 +1,65 @@
+name: release
+
+# Builds the harness for Linux on arm64 and amd64 and attaches both to a
+# release, so a machine without a Rust toolchain can download and run it.
+# A tag that starts with "v" starts it. Running it again for the same tag
+# replaces the files and changes nothing else.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Rust's name for the architecture, Docker's, and a runner of that
+          # architecture. Built where it runs, not cross-compiled: the TLS
+          # library has C code, and this way no cross compiler is needed.
+          - { rust: aarch64, name: arm64, runner: ubuntu-24.04-arm }
+          - { rust: x86_64, name: amd64, runner: ubuntu-24.04 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      TARGET: ${{ matrix.rust }}-unknown-linux-musl
+      ARCHIVE: milyan-linux-${{ matrix.name }}.tar.gz
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Rust toolchain
+        run: rustup toolchain install
+      # A static binary: it runs on any Linux of its architecture, whatever
+      # C library the machine has.
+      - name: Install the C compiler for static builds
+        run: sudo apt-get update -q && sudo apt-get install -y -q musl-tools
+      - name: Build
+        run: |
+          export "CC_$(echo "$TARGET" | tr - _)=musl-gcc"
+          cargo build --locked --release -p milyan --target "$TARGET"
+      - name: Check that it is static and starts
+        run: |
+          file "target/$TARGET/release/milyan" | tee /dev/stderr | grep -q "static"
+          "target/$TARGET/release/milyan" 2>&1 | head -3 || true
+      - name: Pack
+        run: |
+          # One folder at the top, as most release archives have: a program
+          # that unpacks with --strip-components=1 gets the binary.
+          mkdir -p dist pack/milyan
+          cp "target/$TARGET/release/milyan" pack/milyan/
+          tar -czf "dist/$ARCHIVE" -C pack milyan
+          cd dist && sha256sum "$ARCHIVE" > "$ARCHIVE.sha256"
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Both jobs do this, and a run for a tag that is already released
+        # does too: so the release is made only when it is missing, and a
+        # file that is there is replaced.
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --prerelease \
+              --notes "Linux builds of the harness at $GITHUB_SHA." ||
+            gh release view "$GITHUB_REF_NAME" >/dev/null
+          gh release upload "$GITHUB_REF_NAME" dist/* --clobber

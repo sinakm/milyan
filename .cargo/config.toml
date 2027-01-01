@@ -1,0 +1,7 @@
+# The toolbox is built as a static Linux binary on any machine. The linker
+# that ships with Rust does it; no C toolchain for Linux is needed.
+[target.x86_64-unknown-linux-musl]
+linker = "rust-lld"
+
+[target.aarch64-unknown-linux-musl]
+linker = "rust-lld"
