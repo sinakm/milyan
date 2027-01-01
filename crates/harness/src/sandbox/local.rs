@@ -4,6 +4,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
 
 use async_trait::async_trait;
+use rustix::process::{Pid, Signal, kill_process_group};
 use tokio::process::Command;
 
 use super::{ExecOutput, ExecRequest, ResourceStats, Sandbox, SandboxDriver, SandboxSpec};
@@ -90,6 +91,24 @@ impl LocalSandbox {
     }
 }
 
+/// The process group of one running command. Dropped before the command has
+/// ended, it ends the whole group: killing the command alone would leave what
+/// it started.
+struct Group {
+    id: Option<Pid>,
+    ended: bool,
+}
+
+impl Drop for Group {
+    fn drop(&mut self) {
+        if let Some(id) = self.id
+            && !self.ended
+        {
+            let _ = kill_process_group(id, Signal::KILL);
+        }
+    }
+}
+
 #[async_trait]
 impl Sandbox for LocalSandbox {
     async fn exec(&self, request: ExecRequest) -> Result<ExecOutput> {
@@ -110,7 +129,9 @@ impl Sandbox for LocalSandbox {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            // Dropping the child, as the timeout below does, kills it.
+            .process_group(0)
+            // Dropping the child, as the timeout below does, kills it. Its
+            // `Group` takes what it started with it.
             .kill_on_drop(true);
         for name in PASSED_ENV {
             if let Ok(value) = std::env::var(name) {
@@ -122,6 +143,13 @@ impl Sandbox for LocalSandbox {
         let child = command
             .spawn()
             .map_err(|error| Error::Sandbox(format!("cannot start {program}: {error}")))?;
+        let mut group = Group {
+            id: child
+                .id()
+                .and_then(|id| i32::try_from(id).ok())
+                .and_then(Pid::from_raw),
+            ended: false,
+        };
         let finished = child.wait_with_output();
         let output = match request.timeout {
             Some(limit) => match tokio::time::timeout(limit, finished).await {
@@ -137,6 +165,7 @@ impl Sandbox for LocalSandbox {
             None => finished.await,
         }
         .map_err(|error| Error::Sandbox(format!("{program} failed: {error}")))?;
+        group.ended = true;
 
         Ok(ExecOutput {
             // No code means a signal ended the command.
@@ -160,6 +189,12 @@ impl Sandbox for LocalSandbox {
             tokio::fs::create_dir_all(parent).await.map_err(failed)?;
         }
         tokio::fs::write(&full, contents).await.map_err(failed)
+    }
+
+    /// Has nothing left to do: a command whose future was dropped was killed
+    /// at that moment, with its process group.
+    async fn stop_commands(&self) -> Result<()> {
+        Ok(())
     }
 
     async fn stats(&self) -> Result<ResourceStats> {

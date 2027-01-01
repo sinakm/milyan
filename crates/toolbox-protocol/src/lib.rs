@@ -13,7 +13,7 @@ use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// Bumped on every incompatible change to the messages.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// The largest file one message carries. The toolbox holds a whole message
 /// in memory, and its memory counts as the sandbox's; the harness moves a
@@ -74,6 +74,10 @@ pub enum Op {
         env: Vec<(String, String)>,
         timeout_ms: Option<u64>,
     },
+    /// Ends every program whose `Exec` has no answer yet, with every process
+    /// it started. The answer comes when they have ended. A process that an
+    /// answered `Exec` left in the background is not touched.
+    StopAll,
 }
 
 /// One answer from the toolbox.
@@ -106,6 +110,8 @@ pub enum Outcome {
         /// The program was ended because it ran past its timeout.
         timed_out: bool,
     },
+    /// The programs have ended.
+    Stopped,
     /// The request could not be carried out.
     Failed { message: String },
 }

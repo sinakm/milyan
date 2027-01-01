@@ -118,6 +118,27 @@ async fn files_go_through_the_connection_unchanged() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_nobody_waits_for_any_more_is_stopped_on_request() {
+    let toolbox = in_process();
+    let dir = TempDir::new().expect("temp dir");
+    let late = dir.path().join("late");
+    // What the session's time limit does: the request is dropped.
+    let asked = toolbox.request(shell(&format!("sleep 2; touch {}", late.display())));
+    assert!(
+        tokio::time::timeout(Duration::from_millis(300), asked)
+            .await
+            .is_err()
+    );
+
+    toolbox.stop_all().await.expect("stops");
+
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert!(!late.exists(), "the command went on");
+    // The connection still works.
+    assert_eq!(stdout(toolbox.request(shell("echo hi")).await), "hi\n");
+}
+
 /// A stand-in toolbox: answers the first request with `answer`, then ends.
 fn one_answer_then_gone(answer: impl Fn(u64) -> String + Send + 'static) -> Toolbox {
     let (harness_end, toolbox_end) = tokio::io::duplex(64 * 1024);
@@ -490,4 +511,32 @@ async fn a_missing_toolbox_binary_is_reported_and_leaves_nothing_behind() {
         "{message}"
     );
     assert!(!listed(&container_name(&spec(session))));
+}
+
+#[tokio::test]
+async fn a_dropped_command_is_stopped_inside_the_container_through_the_toolbox() {
+    let Some(toolbox) = toolbox_dir() else {
+        return;
+    };
+    let dir = TempDir::new().expect("temp dir");
+    let sandbox = DockerDriver::new(dir.path(), with_toolbox(&toolbox, Layout::Workspace))
+        .create(&spec("it-toolbox-stop"))
+        .await
+        .expect("container and toolbox start");
+    let asked = sandbox.exec(sh("echo up > up; sleep 61", Some(60)));
+    assert!(
+        tokio::time::timeout(Duration::from_secs(2), asked)
+            .await
+            .is_err()
+    );
+    assert!(dir.path().join("up").exists());
+
+    sandbox.stop_commands().await.expect("stops");
+
+    let left = sandbox
+        .exec(sh("ps -o args | grep -c '[s]leep 61'", Some(30)))
+        .await
+        .expect("runs");
+    sandbox.destroy().await.expect("removes");
+    assert_eq!(left.stdout, "0\n");
 }

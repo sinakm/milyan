@@ -21,6 +21,7 @@ use milyan::context::compaction::{Compaction, Strategy};
 use milyan::engine::session::{Approver, DEFAULT_MAX_STEPS, Observer, RunOutcome, Silent, Stop};
 use milyan::engine::{ToolCall, ToolResult};
 use milyan::guardrails::Verdict;
+use milyan::sandbox::Sandbox;
 use milyan::sandbox::kubernetes::Target;
 use milyan::sandbox::sweep::{self, Item, Kind, Owner, State};
 use milyan::telemetry::event_stream::{EventStream, Tee};
@@ -702,6 +703,7 @@ async fn run(args: &Args) -> Result<Ran> {
         // a pod's workspace comes back. A second signal gives up on that.
         let tidy = async {
             telemetry_report(&wiring).await;
+            stop_commands(sandbox.as_ref()).await;
             if let Err(error) = sandbox.destroy().await {
                 eprintln!("error: {error}");
             }
@@ -736,11 +738,20 @@ async fn run(args: &Args) -> Result<Ran> {
             denied.join(", ")
         );
     }
+    stop_commands(sandbox.as_ref()).await;
     sandbox.destroy().await?;
     Ok(Ran {
         outcome: outcome?,
         ended,
     })
+}
+
+/// Ends what the session left running, so that the workspace holds still
+/// while it is brought back. The sandbox goes either way.
+async fn stop_commands(sandbox: &dyn Sandbox) {
+    if let Err(error) = sandbox.stop_commands().await {
+        eprintln!("error: {error}");
+    }
 }
 
 /// Says which credentials were kept from the model, by name, never by

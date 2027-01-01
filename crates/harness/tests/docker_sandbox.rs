@@ -910,3 +910,41 @@ async fn the_code_index_reads_a_workspace_inside_a_container() {
     );
     sandbox.destroy().await.expect("removed");
 }
+
+#[tokio::test]
+async fn a_dropped_command_is_stopped_inside_the_container() {
+    if !docker_is_there() {
+        return;
+    }
+    let dir = TempDir::new().expect("temp dir");
+    let sandbox = start(&dir, "it-stop", DockerOptions::default()).await;
+    // This one has ended, and what it left in the background stays.
+    sandbox
+        .exec(sh("sleep 62 >/dev/null 2>&1 &", Some(30)))
+        .await
+        .expect("runs");
+    let asked = sandbox.exec(sh(
+        "echo up > up; trap '' TERM; sleep 61; sleep 61",
+        Some(60),
+    ));
+    assert!(
+        tokio::time::timeout(Duration::from_secs(3), asked)
+            .await
+            .is_err()
+    );
+    assert!(dir.path().join("up").exists());
+
+    sandbox.stop_commands().await.expect("stops");
+
+    let left = sandbox
+        .exec(sh(
+            "ps -o args | grep -c '[s]leep 61'; ps -o args | grep -c '[s]leep 62'",
+            Some(30),
+        ))
+        .await
+        .expect("runs");
+    // With nothing running it has nothing to do.
+    sandbox.stop_commands().await.expect("stops");
+    sandbox.destroy().await.expect("removes");
+    assert_eq!(left.stdout, "0\n1\n");
+}

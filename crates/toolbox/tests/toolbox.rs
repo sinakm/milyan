@@ -253,3 +253,63 @@ fn the_loop_answers_every_request_with_its_id_and_skips_what_is_no_request() {
     assert_eq!(responses[2].id, 2);
     assert_eq!(ran(responses[2].outcome.clone()).1, "slow\n");
 }
+
+#[test]
+fn stopping_ends_what_runs_with_what_it_started_and_answers_after_that() {
+    let dir = TempDir::new().expect("temp dir");
+    let file = |name: &str| dir.path().join(name).display().to_string();
+    // One process ignores TERM and would write a marker later. Another was
+    // left in the background by a command that has ended: it stays.
+    let stubborn = format!(
+        "(trap '' TERM; echo up > {}; sleep 3; touch {}) & wait",
+        file("up"),
+        file("late")
+    );
+    let server = format!("(sleep 3; touch {}) >/dev/null 2>&1 &", file("server"));
+    let (requests, mut input) = std::io::pipe().expect("a pipe");
+    let output = Shared::default();
+    let serving = std::thread::spawn({
+        let output = output.clone();
+        move || serve(std::io::BufReader::new(requests), output)
+    });
+    let mut send = |id: u64, op: Op| {
+        let line = serde_json::to_string(&Request { id, op }).expect("serialises");
+        writeln!(input, "{line}").expect("sends");
+    };
+    let answered = |id: u64| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(found) = output.responses().into_iter().find(|r| r.id == id) {
+                return found.outcome;
+            }
+            assert!(Instant::now() < deadline, "no answer to {id}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+
+    send(1, sh(&server, None));
+    answered(1);
+    send(2, sh(&stubborn, Some(60_000)));
+    while !dir.path().join("up").exists() {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    send(3, Op::StopAll);
+    assert_eq!(answered(3), Outcome::Stopped);
+    // The program it stopped has its answer by then, or right after.
+    assert!(matches!(
+        answered(2),
+        Outcome::Exec {
+            timed_out: false,
+            ..
+        }
+    ));
+    std::thread::sleep(Duration::from_secs(4));
+    assert!(!dir.path().join("late").exists(), "it was not stopped");
+    assert!(dir.path().join("server").exists(), "it was stopped");
+
+    // With nothing running there is nothing to wait for.
+    send(4, Op::StopAll);
+    assert_eq!(answered(4), Outcome::Stopped);
+    drop(input);
+    serving.join().expect("joins").expect("serves");
+}

@@ -36,6 +36,6 @@ fn cli_without_arguments_exits_2() {
 
 #[test]
 fn sibling_crates_link() {
-    assert_eq!(milyan_toolbox_protocol::PROTOCOL_VERSION, 2);
+    assert_eq!(milyan_toolbox_protocol::PROTOCOL_VERSION, 3);
     assert_eq!(milyan_codeindex::CRATE_NAME, "milyan-codeindex");
 }

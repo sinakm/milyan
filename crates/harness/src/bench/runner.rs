@@ -165,6 +165,9 @@ async fn run_one(
         result.rate_limit_wait = measured.metrics.rate_limit_wait;
         result.cost_micro_usd = measured.metrics.cost();
         result.stop = Some(measured.ended?);
+        // A command that outlived the session could still change what is
+        // scored. A run whose commands cannot be stopped is not scored.
+        sandbox.stop_commands().await?;
         adapter.score(task, sandbox.as_ref()).await
     }
     .await;

@@ -90,6 +90,33 @@ async fn exec_past_its_timeout_is_stopped() {
 }
 
 #[tokio::test]
+async fn a_command_that_is_ended_goes_with_what_it_started() {
+    let dir = TempDir::new().expect("temp dir");
+    let sandbox = sandbox_in(dir.path()).await;
+    let script = |name: &str| format!("(sleep 1; touch {name}) & wait");
+
+    // Ended at its own time limit.
+    let limit = Some(Duration::from_millis(200));
+    sandbox
+        .exec(exec(&["sh", "-c", &script("timed-out")], limit))
+        .await
+        .expect("returns");
+    // Dropped, as at the time limit of the session.
+    let command = script("dropped");
+    let asked = sandbox.exec(exec(&["sh", "-c", &command], None));
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), asked)
+            .await
+            .is_err()
+    );
+    sandbox.stop_commands().await.expect("stops");
+
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(!dir.path().join("timed-out").exists());
+    assert!(!dir.path().join("dropped").exists());
+}
+
+#[tokio::test]
 async fn files_are_written_and_read_inside_the_workspace_only() {
     let dir = TempDir::new().expect("temp dir");
     let sandbox = sandbox_in(dir.path()).await;

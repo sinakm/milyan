@@ -56,6 +56,14 @@ pub trait Sandbox: Send + Sync {
     async fn exec(&self, request: ExecRequest) -> Result<ExecOutput>;
     async fn read_file(&self, path: &Path) -> Result<Vec<u8>>;
     async fn write_file(&self, path: &Path, contents: &[u8]) -> Result<()>;
+    /// Ends every command that was started with [`Sandbox::exec`] and has not
+    /// returned, with the processes it started. Returns when they have ended.
+    ///
+    /// Dropping the future of an `exec` stops the waiting, not always the
+    /// command. Call this before anything that needs the sandbox to hold
+    /// still. A process that a finished command left in the background, such
+    /// as a server the agent was asked to start, goes on.
+    async fn stop_commands(&self) -> Result<()>;
     async fn stats(&self) -> Result<ResourceStats>;
     /// The hosts the session asked for and was not allowed to reach, each
     /// once. Empty for a sandbox that does not filter by host.

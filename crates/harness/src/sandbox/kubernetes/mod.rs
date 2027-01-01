@@ -39,8 +39,9 @@ pub use manifest::{KubernetesOptions, proxy_name, sandbox_name};
 
 use super::docker::{
     INSTALL_CA_SCRIPT, LIMIT_SCRIPT, Layout, Network, PROXY_START_TIMEOUT, STATS_SCRIPT,
-    TIMEOUT_CODES, TIMEOUT_GRACE, TOOLBOX_START_TIMEOUT, WORKSPACE, WRITE_SCRIPT, complaint,
-    exec_in_toolbox, layout_path, parse_cgroup, stats_from_toolbox, timed_out, wrong_answer,
+    STOP_SCRIPT, TIMEOUT_CODES, TIMEOUT_GRACE, TOOLBOX_START_TIMEOUT, WORKSPACE, WRITE_SCRIPT,
+    complaint, exec_in_toolbox, layout_path, parse_cgroup, stats_from_toolbox, timed_out,
+    wrong_answer,
 };
 use super::egress::{ACCESS_LOG, PROXY_LOG, READY_LINE, denied_hosts};
 use super::toolbox::{Stopped, Toolbox, binary_path};
@@ -879,6 +880,16 @@ impl Sandbox for KubernetesSandbox {
         )
         .await?;
         expect(output, &format!("write {}", path.display())).map(|_| ())
+    }
+
+    /// Without a toolbox this reaches the commands that have a time limit:
+    /// every command of the model has one.
+    async fn stop_commands(&self) -> Result<()> {
+        if let Some(toolbox) = self.toolbox() {
+            return toolbox.stop_all().await;
+        }
+        let output = script(&self.target, &self.name, STOP_SCRIPT, &[], None).await?;
+        expect(output, "stop the running commands").map(|_| ())
     }
 
     /// CPU time used by everything that ran in the pod's container, and

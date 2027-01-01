@@ -46,6 +46,7 @@ fn every_request_survives_a_round_trip() {
             env: vec![],
             timeout_ms: None,
         },
+        Op::StopAll,
     ];
     for (id, op) in ops.into_iter().enumerate() {
         let request = Request { id: id as u64, op };
@@ -67,6 +68,7 @@ fn every_response_survives_a_round_trip() {
         },
         Outcome::Written,
         Outcome::TooLarge,
+        Outcome::Stopped,
         Outcome::Exec {
             exit_code: 1,
             stdout: String::new(),

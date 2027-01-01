@@ -207,6 +207,9 @@ impl Sandbox for Recording {
             .insert(path.to_path_buf(), contents.to_vec());
         Ok(())
     }
+    async fn stop_commands(&self) -> milyan::Result<()> {
+        Ok(())
+    }
     async fn stats(&self) -> milyan::Result<ResourceStats> {
         Ok(ResourceStats::default())
     }

@@ -29,7 +29,9 @@ use milyan::providers::limiter::{LimiterConfig, RateLimiter};
 use milyan::providers::pricing::{Price, PriceTable};
 use milyan::providers::{ModelEvent, ModelProvider, ModelRequest, ModelStream};
 use milyan::sandbox::local::LocalDriver;
-use milyan::sandbox::{ResourceStats, Sandbox, SandboxDriver, SandboxSpec};
+use milyan::sandbox::{
+    ExecOutput, ExecRequest, ResourceStats, Sandbox, SandboxDriver, SandboxSpec,
+};
 use milyan::telemetry::tracer::NoopTracer;
 use milyan::tools::builtin::BuiltinTools;
 use milyan::tools::router::ToolRouter;
@@ -117,6 +119,40 @@ fn only_talks() -> Vec<Vec<ModelEvent>> {
 struct TempLauncher {
     dirs: Mutex<Vec<TempDir>>,
     launched: AtomicU32,
+    /// What the sandboxes were asked for, in order.
+    seen: Arc<Mutex<Vec<String>>>,
+}
+
+/// A sandbox that writes down the commands it is given and when it is told
+/// to stop them.
+struct Watched {
+    inner: Arc<dyn Sandbox>,
+    seen: Arc<Mutex<Vec<String>>>,
+}
+
+#[async_trait]
+impl Sandbox for Watched {
+    async fn exec(&self, request: ExecRequest) -> milyan::Result<ExecOutput> {
+        let last = request.argv.last().cloned().unwrap_or_default();
+        self.seen.lock().expect("lock").push(last);
+        self.inner.exec(request).await
+    }
+    async fn read_file(&self, path: &Path) -> milyan::Result<Vec<u8>> {
+        self.inner.read_file(path).await
+    }
+    async fn write_file(&self, path: &Path, contents: &[u8]) -> milyan::Result<()> {
+        self.inner.write_file(path, contents).await
+    }
+    async fn stop_commands(&self) -> milyan::Result<()> {
+        self.seen.lock().expect("lock").push("(stop)".into());
+        self.inner.stop_commands().await
+    }
+    async fn stats(&self) -> milyan::Result<ResourceStats> {
+        self.inner.stats().await
+    }
+    async fn destroy(&self) -> milyan::Result<()> {
+        self.inner.destroy().await
+    }
 }
 
 #[async_trait]
@@ -130,6 +166,14 @@ impl Launcher for TempLauncher {
             "c-model-down" => vec![],
             // The second model call fails.
             "e-breaks-off" => writes_the_file().into_iter().take(1).collect(),
+            "f-too-slow" => vec![vec![
+                ModelEvent::ToolCall(ToolCall {
+                    id: "call-1".into(),
+                    name: "shell".into(),
+                    input: json!({"command": "sleep 20"}),
+                }),
+                done(StopReason::ToolUse),
+            ]],
             _ => return Err(Error::Sandbox("no room for another sandbox".into())),
         };
         let dir = TempDir::new().expect("temp dir");
@@ -141,6 +185,10 @@ impl Launcher for TempLauncher {
         let sandbox: Arc<dyn Sandbox> =
             Arc::from(LocalDriver::new(dir.path()).create(&spec).await?);
         self.dirs.lock().expect("lock").push(dir);
+        let sandbox: Arc<dyn Sandbox> = Arc::new(Watched {
+            inner: sandbox,
+            seen: self.seen.clone(),
+        });
         let mut prices = PriceTable::new();
         prices.insert(
             "test-model",
@@ -169,7 +217,7 @@ impl Launcher for TempLauncher {
             observer: Arc::new(Silent),
             approver: Arc::new(NoApprover),
             max_steps: 5,
-            max_wall_time: None,
+            max_wall_time: (task.id == "f-too-slow").then_some(Duration::from_millis(300)),
             labels: Vec::new(),
             end_tools: None,
         };
@@ -259,6 +307,26 @@ async fn runner_runs_every_task_every_repeat_and_scores_each() {
         results[6].error.as_deref(),
         Some("sandbox error: no room for another sandbox")
     );
+}
+
+#[tokio::test]
+async fn commands_still_running_are_stopped_before_the_run_is_scored() {
+    let tasks = task_dir(&["f-too-slow"]);
+    let adapter = LocalTasks::load(tasks.path()).expect("loads");
+    let launcher = TempLauncher::default();
+    let results = Runner::default()
+        .run(&adapter, &launcher, &|_| {})
+        .await
+        .expect("runs");
+
+    assert_eq!(results[0].stop, Some(Stop::TimeLimit));
+    assert_eq!(results[0].solved, Some(false));
+    let seen = launcher.seen.lock().expect("lock").clone();
+    let late = seen.iter().position(|command| command == "sleep 20");
+    let late = late.expect("the command ran");
+    // Stopped next, and only then checked.
+    assert_eq!(seen[late + 1], "(stop)", "{seen:?}");
+    assert!(seen.len() > late + 2, "{seen:?}");
 }
 
 #[tokio::test]

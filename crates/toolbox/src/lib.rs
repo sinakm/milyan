@@ -8,15 +8,16 @@
 //! It uses threads and blocking calls, with no async runtime, to stay small:
 //! the binary is copied into every sandbox.
 
+use std::collections::HashMap;
 use std::io::{self, BufRead, Read, Write};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use milyan_toolbox_protocol::{
     Bytes, MAX_FILE_BYTES, MAX_STREAM_BYTES, Op, Outcome, PROTOCOL_VERSION, Request, Response,
@@ -35,6 +36,49 @@ const KILL_AFTER: Duration = Duration::from_secs(5);
 /// keeps the output open; the answer does not wait for it.
 const DRAIN_WAIT: Duration = Duration::from_millis(200);
 
+/// What the thread that watches over a program is told.
+enum Told {
+    /// The program has ended.
+    Ended,
+    /// End it.
+    Stop,
+}
+
+/// The programs that run for a request, by the request's id.
+#[derive(Default)]
+struct Running {
+    programs: Mutex<HashMap<u64, mpsc::Sender<Told>>>,
+    /// Signalled when a program is taken off the list.
+    fewer: Condvar,
+}
+
+impl Running {
+    fn programs(&self) -> MutexGuard<'_, HashMap<u64, mpsc::Sender<Told>>> {
+        self.programs.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Ends every program on the list and waits until they are off it. A
+    /// program that starts after this was called is not waited for.
+    fn stop_all(&self) {
+        let mut programs = self.programs();
+        let ids: Vec<u64> = programs.keys().copied().collect();
+        for tell in programs.values() {
+            let _ = tell.send(Told::Stop);
+        }
+        while ids.iter().any(|id| programs.contains_key(id)) {
+            programs = self
+                .fewer
+                .wait(programs)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+
+    fn ended(&self, id: u64) {
+        self.programs().remove(&id);
+        self.fewer.notify_all();
+    }
+}
+
 /// Answers requests from `input` on `output` until `input` ends.
 ///
 /// A program runs on a thread of its own, so a long one does not hold up
@@ -42,6 +86,7 @@ const DRAIN_WAIT: Duration = Duration::from_millis(200);
 /// came.
 pub fn serve(input: impl BufRead, output: impl Write + Send + 'static) -> io::Result<()> {
     let output = Arc::new(Mutex::new(output));
+    let running = Arc::new(Running::default());
     for line in input.lines() {
         let line = line?;
         if line.trim().is_empty() {
@@ -57,9 +102,31 @@ pub fn serve(input: impl BufRead, output: impl Write + Send + 'static) -> io::Re
         };
         let id = request.id;
         match request.op {
-            exec @ Op::Exec { .. } => {
+            Op::Exec {
+                argv,
+                cwd,
+                env,
+                timeout_ms,
+            } => {
                 let output = Arc::clone(&output);
-                thread::spawn(move || answer(&output, id, handle(exec)));
+                let running = Arc::clone(&running);
+                // On the list before the next request is read, so that a
+                // `StopAll` behind this one finds it, started or not.
+                let (tell, told) = mpsc::channel();
+                running.programs().insert(id, tell.clone());
+                thread::spawn(move || {
+                    let outcome = exec(&argv, cwd.as_deref(), &env, timeout_ms, tell, told);
+                    running.ended(id);
+                    answer(&output, id, outcome);
+                });
+            }
+            Op::StopAll => {
+                let output = Arc::clone(&output);
+                let running = Arc::clone(&running);
+                thread::spawn(move || {
+                    running.stop_all();
+                    answer(&output, id, Outcome::Stopped);
+                });
             }
             op => answer(&output, id, handle(op)),
         }
@@ -79,7 +146,8 @@ fn answer(output: &Mutex<impl Write>, id: u64, outcome: Outcome) {
     let _ = output.flush();
 }
 
-/// Carries out one request.
+/// Carries out one request on its own. What runs for other requests is known
+/// to [`serve`] only, so here there is nothing for `StopAll` to stop.
 pub fn handle(op: Op) -> Outcome {
     match op {
         Op::Hello => Outcome::Hello {
@@ -92,7 +160,11 @@ pub fn handle(op: Op) -> Outcome {
             cwd,
             env,
             timeout_ms,
-        } => exec(&argv, cwd.as_deref(), &env, timeout_ms),
+        } => {
+            let (tell, told) = mpsc::channel();
+            exec(&argv, cwd.as_deref(), &env, timeout_ms, tell, told)
+        }
+        Op::StopAll => Outcome::Stopped,
     }
 }
 
@@ -185,6 +257,8 @@ fn exec(
     cwd: Option<&str>,
     env: &[(String, String)],
     timeout_ms: Option<u64>,
+    tell: mpsc::Sender<Told>,
+    told: mpsc::Receiver<Told>,
 ) -> Outcome {
     let Some((program, args)) = argv.split_first() else {
         return failed("empty command");
@@ -218,26 +292,35 @@ fn exec(
         child.stderr.take().map(collect),
     ];
 
-    // The watcher ends the group at the timeout. It hears on the channel
-    // when the program ended first.
-    let (ended, wait) = mpsc::channel::<()>();
+    // The watcher ends the group at the timeout, or when it is told to. It
+    // hears on the channel when the program ended first.
     let timed_out = Arc::new(AtomicBool::new(false));
-    if let Some(limit) = timeout_ms {
+    let watcher = {
         let group = Pid::from_child(&child);
         let timed_out = Arc::clone(&timed_out);
         thread::spawn(move || {
-            let limit = Duration::from_millis(limit);
-            if wait.recv_timeout(limit) == Err(RecvTimeoutError::Timeout) {
-                timed_out.store(true, Ordering::SeqCst);
-                let _ = kill_process_group(group, Signal::TERM);
-                if wait.recv_timeout(KILL_AFTER) == Err(RecvTimeoutError::Timeout) {
-                    let _ = kill_process_group(group, Signal::KILL);
-                }
+            let first = match timeout_ms {
+                Some(limit) => told.recv_timeout(Duration::from_millis(limit)),
+                None => told.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            };
+            match first {
+                Ok(Told::Ended) | Err(RecvTimeoutError::Disconnected) => return,
+                Ok(Told::Stop) => {}
+                Err(RecvTimeoutError::Timeout) => timed_out.store(true, Ordering::SeqCst),
             }
-        });
-    }
+            let _ = kill_process_group(group, Signal::TERM);
+            let forced_at = Instant::now() + KILL_AFTER;
+            while let Ok(Told::Stop) =
+                told.recv_timeout(forced_at.saturating_duration_since(Instant::now()))
+            {}
+            // Also when the program itself has ended: a process it started
+            // may have ignored the request.
+            let _ = kill_process_group(group, Signal::KILL);
+        })
+    };
     let status = child.wait();
-    drop(ended);
+    let _ = tell.send(Told::Ended);
+    let _ = watcher.join();
 
     let [stdout, stderr] = streams.map(|stream| match stream {
         Some((collected, ended)) => {

@@ -3727,6 +3727,16 @@ networkpolicy  milyan-s-1798756096909-1-36664-proxy  15s  this machine, process 
 <li>A call that means <code>failed</code> is not checked. An agent that gives up claims nothing that could be wrong.</li>
 <li>When a check ends the session, <code>ended_by</code> stays empty, so the task is not reported as completed.</li>
 </ul>
+<h3>Nothing runs on while a task is scored</h3>
+<p>At its time limit a session dropped the step in progress. That ended the waiting, not the command: in a container it went on, and could change files while the verifier read them.</p>
+<ul>
+<li>The <code>Sandbox</code> trait has a new method, <code>stop_commands</code>. It returns when every command still running has ended, with the processes it started. The benchmark runner calls it before it scores. A run whose commands cannot be stopped is an error and is not scored.</li>
+<li>The toolbox has a new request, <code>StopAll</code>. The protocol version is now 3, so the toolbox has to be built again with <code>scripts/build-toolbox.sh</code>.</li>
+<li>Without a toolbox, the script that keeps a command’s time limit notes which process group runs, and a second script ends those groups.</li>
+<li>The local sandbox gives each command a process group and ends the whole group. Before, it ended only the command itself, at every time limit.</li>
+<li>Requests to the toolbox are written by a task of their own. A dropped request can no longer leave half a line on the connection.</li>
+</ul>
+<p class="note">A process that a finished command left in the background goes on, because a task may ask for a running server.</p>
 <!-- step 30 ends here -->
 </section>
 </main>

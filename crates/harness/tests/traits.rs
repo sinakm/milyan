@@ -159,6 +159,10 @@ impl Sandbox for FakeSandbox {
         Ok(())
     }
 
+    async fn stop_commands(&self) -> Result<()> {
+        Ok(())
+    }
+
     async fn stats(&self) -> Result<ResourceStats> {
         Ok(ResourceStats::default())
     }

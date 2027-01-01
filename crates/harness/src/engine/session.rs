@@ -294,7 +294,8 @@ pub struct Session {
     /// The longest the session may run. At the limit the step in progress is
     /// dropped: tokens of a model call that had not finished are not
     /// counted, and a command still running in the sandbox goes on until its
-    /// own limit. `None` sets no limit.
+    /// own limit or until [`crate::sandbox::Sandbox::stop_commands`]. `None`
+    /// sets no limit.
     pub max_wall_time: Option<Duration>,
     /// Names and values written on the session's span, so a trace can be
     /// found by what the session was for: a benchmark task, a run number.

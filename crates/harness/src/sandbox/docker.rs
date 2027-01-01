@@ -337,15 +337,45 @@ pub fn run_args(
 ///
 /// Needs `sh` and `setsid` in the image. Debian, Ubuntu and Alpine images
 /// have both.
+///
+/// While the command runs, a file named after its process group is in
+/// `/tmp/.milyan-running`, for [`STOP_SCRIPT`]. Without a `/tmp` to write to
+/// the command runs all the same.
 pub const LIMIT_SCRIPT: &str = r#"limit=$1; shift
+running=/tmp/.milyan-running
+mkdir -p "$running" 2>/dev/null
 setsid "$@" &
 child=$!
+{ true > "$running/$child"; } 2>/dev/null
 setsid sh -c 'sleep "$1"; kill -TERM -- "-$2"; sleep 5; kill -KILL -- "-$2"' sh "$limit" "$child" >/dev/null 2>&1 &
 watcher=$!
 wait "$child"
 code=$?
 kill -KILL -- "-$watcher" 2>/dev/null
+rm -f "$running/$child"
 exit "$code""#;
+
+/// Ends every command that [`LIMIT_SCRIPT`] runs at this moment, with its
+/// whole process group: first asked, 5 s later forced. Returns when they
+/// have ended.
+pub(crate) const STOP_SCRIPT: &str = r#"running=/tmp/.milyan-running
+groups=
+for file in "$running"/*; do
+  [ -e "$file" ] && groups="$groups ${file##*/}"
+done
+[ -n "$groups" ] || exit 0
+for group in $groups; do kill -TERM -- "-$group" 2>/dev/null; done
+for second in 1 2 3 4 5; do
+  left=
+  for group in $groups; do kill -0 -- "-$group" 2>/dev/null && left=yes; done
+  [ -n "$left" ] || break
+  sleep 1
+done
+for group in $groups; do
+  kill -KILL -- "-$group" 2>/dev/null
+  rm -f "$running/$group"
+done
+exit 0"#;
 
 /// Arguments of the `docker exec` that runs one command in the container.
 /// The command's own arguments are passed one by one, never joined into a
@@ -1003,6 +1033,22 @@ impl Sandbox for DockerSandbox {
             return Err(Error::Sandbox(format!(
                 "cannot write {}: {}",
                 path.display(),
+                complaint(&output)
+            )));
+        }
+        Ok(())
+    }
+
+    /// Without a toolbox this reaches the commands that have a time limit:
+    /// every command of the model has one.
+    async fn stop_commands(&self) -> Result<()> {
+        if let Some(toolbox) = self.toolbox() {
+            return toolbox.stop_all().await;
+        }
+        let output = self.script(STOP_SCRIPT, None, None).await?;
+        if !output.status.success() {
+            return Err(Error::Sandbox(format!(
+                "cannot stop the running commands: {}",
                 complaint(&output)
             )));
         }

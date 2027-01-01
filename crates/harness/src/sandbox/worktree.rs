@@ -138,6 +138,11 @@ impl Sandbox for InDir {
         self.inner.write_file(&self.place(path), contents).await
     }
 
+    /// Ends the commands of the whole sandbox.
+    async fn stop_commands(&self) -> Result<()> {
+        self.inner.stop_commands().await
+    }
+
     async fn stats(&self) -> Result<ResourceStats> {
         self.inner.stats().await
     }
