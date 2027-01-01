@@ -395,8 +395,10 @@ impl ChildScript {
         };
         let mut line = serde_json::to_string(&start).map_err(|error| error.to_string())?;
         line.push('\n');
-        stdin.write_all(line.as_bytes()).await.map_err(failed)?;
-        stdin.flush().await.map_err(failed)?;
+        // A process that did not wait for the script shows at the first
+        // read, which also says how it ended.
+        let _ = stdin.write_all(line.as_bytes()).await;
+        let _ = stdin.flush().await;
         Ok(Self {
             child,
             stdin: Some(stdin),
