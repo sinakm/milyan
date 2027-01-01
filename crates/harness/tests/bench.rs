@@ -220,6 +220,7 @@ impl Launcher for TempLauncher {
             max_wall_time: (task.id == "f-too-slow").then_some(Duration::from_millis(300)),
             labels: Vec::new(),
             end_tools: None,
+            max_output_tokens: None,
         };
         Ok(Launched {
             session,

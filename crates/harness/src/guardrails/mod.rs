@@ -14,8 +14,8 @@ use async_trait::async_trait;
 use crate::engine::{CallContext, ToolCall, ToolResult, Usage};
 use crate::guardrails::judge::Judge;
 use crate::guardrails::policy::Policy;
-use crate::providers::ModelRequest;
 use crate::providers::pricing::PriceTable;
+use crate::providers::{Estimate, ModelRequest};
 
 /// The four points of a turn where checks run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -66,7 +66,7 @@ pub enum Record<'a> {
     ModelCall {
         model: &'a str,
         /// The estimate the call's request was checked with.
-        estimated_tokens: u64,
+        estimate: Estimate,
         usage: Option<Usage>,
         /// `None` when the model has no price or the call failed.
         cost_micro_usd: Option<u64>,
@@ -123,6 +123,12 @@ pub trait Guardrail: Send + Sync {
     /// Judges one event. A check cannot fail: if it cannot decide, it returns
     /// the verdict its policy sets for that case.
     async fn check(&self, event: &GuardEvent<'_>, ctx: &CallContext) -> Verdict;
+
+    /// The longest reply, in tokens, that this check would let the request
+    /// have. `None`: as long as it likes.
+    fn output_room(&self, _request: &ModelRequest) -> Option<u64> {
+        None
+    }
 
     /// Hears what happened in the session. Does nothing by default.
     fn record(&self, _record: &Record<'_>) {}

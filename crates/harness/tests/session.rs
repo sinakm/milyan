@@ -204,6 +204,7 @@ async fn setup(replies: Vec<Vec<ModelEvent>>, guardrails: Pipeline) -> Setup {
         max_wall_time: None,
         labels: Vec::new(),
         end_tools: None,
+        max_output_tokens: None,
     };
     Setup {
         model,
@@ -687,6 +688,86 @@ async fn a_session_out_of_tokens_ends_before_the_call_that_would_pass_the_limit(
         outcome.stop.detail().as_deref(),
         Some(format!("budget_manager: {reason}").as_str())
     );
+}
+
+#[tokio::test]
+async fn a_reply_may_be_no_longer_than_what_the_budget_has_left() {
+    let cut = vec![
+        ModelEvent::TextDelta("The answer is".into()),
+        ModelEvent::Done {
+            stop_reason: StopReason::MaxTokens,
+            usage: USAGE,
+        },
+    ];
+    let policy = DEVELOPMENT.replace("maxTokens: 2000000", "maxTokens: 5000");
+    let Setup { model, session, .. } = setup(vec![cut], shipped(&policy)).await;
+
+    let outcome = session.run("explain").await.expect("runs");
+
+    let request = model.requests().pop().expect("a request");
+    let limit = u64::from(request.max_output_tokens.expect("a limit"));
+    assert_eq!(request.estimated_input_tokens() + limit, 5_000);
+    // It was the budget that cut the reply off, and the outcome says so.
+    assert_eq!(
+        outcome.stop,
+        Stop::Guardrail {
+            check: "budget_manager".into(),
+            reason: format!(
+                "the budget had room for a reply of {limit} tokens, and the reply was cut off \
+                 there"
+            ),
+        }
+    );
+}
+
+#[tokio::test]
+async fn far_from_the_budget_a_request_has_the_limit_of_the_config_or_none() {
+    for limit in [None, Some(8_000)] {
+        let Setup {
+            model, mut session, ..
+        } = setup(vec![says("Done.")], shipped(DEVELOPMENT)).await;
+        session.max_output_tokens = limit;
+        // Enough text for the counter to learn from.
+        session.run(&"word ".repeat(1_000)).await.expect("runs");
+        assert_eq!(model.requests()[0].max_output_tokens, limit);
+        // The endpoint counted fewer tokens than the rough count, and the
+        // counter has learned that with a limit too.
+        assert!(session.tokens.scale(1_000) < 1_000, "{limit:?}");
+    }
+}
+
+/// A model that never answers.
+struct Hangs;
+
+#[async_trait]
+impl ModelProvider for Hangs {
+    fn name(&self) -> &str {
+        "hangs"
+    }
+
+    async fn stream(&self, _request: ModelRequest) -> milyan::Result<ModelStream> {
+        std::future::pending().await
+    }
+}
+
+#[tokio::test]
+async fn a_model_call_that_is_dropped_gives_its_estimate_back() {
+    let Setup { mut session, .. } = setup(vec![], shipped(DEVELOPMENT)).await;
+    session.provider = Arc::new(Hangs);
+    session.max_wall_time = Some(Duration::from_millis(100));
+    let request = ModelRequest {
+        model: "test-model".into(),
+        system: None,
+        messages: vec![],
+        tools: vec![],
+        max_output_tokens: None,
+    };
+    let before = session.guardrails.output_room(&request);
+
+    let outcome = session.run("wait").await.expect("runs");
+
+    assert_eq!(outcome.stop, Stop::TimeLimit);
+    assert_eq!(session.guardrails.output_room(&request), before);
 }
 
 #[tokio::test]

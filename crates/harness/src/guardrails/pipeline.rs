@@ -5,7 +5,10 @@ use std::sync::Arc;
 use crate::engine::CallContext;
 use crate::guardrails::judge::Judge;
 use crate::guardrails::policy::Policy;
-use crate::guardrails::{GuardEvent, Guardrail, Record, Verdict, all_checks, all_checks_with};
+use crate::guardrails::{
+    GuardEvent, Guardrail, HookPoint, Record, Verdict, all_checks, all_checks_with,
+};
+use crate::providers::ModelRequest;
 use crate::providers::pricing::PriceTable;
 
 /// What the pipeline decided for one event.
@@ -73,6 +76,16 @@ impl Pipeline {
         for check in &self.checks {
             check.record(record);
         }
+    }
+
+    /// The longest reply every check would let the request have. `None`: no
+    /// check limits it.
+    pub fn output_room(&self, request: &ModelRequest) -> Option<u64> {
+        self.checks
+            .iter()
+            .filter(|check| check.hook() == HookPoint::ModelCall)
+            .filter_map(|check| check.output_room(request))
+            .min()
     }
 
     /// Runs every check registered for the event's hook point. The first

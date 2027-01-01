@@ -400,6 +400,7 @@ async fn session(replies: Vec<Vec<ModelEvent>>, tracer: Arc<OtlpTracer>) -> (Ses
         max_wall_time: None,
         labels: Vec::new(),
         end_tools: None,
+        max_output_tokens: None,
     };
     (session, dir)
 }

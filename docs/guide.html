@@ -3737,6 +3737,16 @@ networkpolicy  milyan-s-1798756096909-1-36664-proxy  15s  this machine, process 
 <li>Requests to the toolbox are written by a task of their own. A dropped request can no longer leave half a line on the connection.</li>
 </ul>
 <p class="note">A process that a finished command left in the background goes on, because a task may ask for a running server.</p>
+<h3>A long reply cannot pass the budget</h3>
+<p>The budget check set nothing aside for the reply, and priced its whole estimate as input. A session with 5,000 tokens left could ask for a reply of any length.</p>
+<ul>
+<li>An estimate now has two parts, input and output, each with its own price. A request without a limit counts as a reply of 32,000 tokens.</li>
+<li>When less than that is left, the session asks the model for a reply that fits. A reply cut off there ends the session as <code>budget_manager</code>, not as an ordinary cut-off reply.</li>
+<li>A model call that is dropped in the middle, for example when a subagent runs out of time, gives its estimate back. Before, that part of the budget was lost.</li>
+<li>A model entry in the config can have <code>maxOutputTokens</code>. Then every request carries it.</li>
+<li>The rate limiter still books the input only for an agent’s own calls. Booking the longest reply would hold back other calls for tokens that nobody uses.</li>
+</ul>
+<p class="note">This is a tight limit, not an exact one. The input is estimated from its length. An <code>openai</code> endpoint is sent no limit while more than 32,000 tokens are left, unless <code>maxOutputTokens</code> is set, because some of them refuse a limit above what the model can give.</p>
 <!-- step 30 ends here -->
 </section>
 </main>

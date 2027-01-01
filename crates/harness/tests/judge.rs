@@ -202,6 +202,7 @@ async fn setup(
         max_wall_time: None,
         labels: Vec::new(),
         end_tools: None,
+        max_output_tokens: None,
     };
     Setup {
         model,
@@ -824,11 +825,17 @@ async fn the_answer_of_a_subagent_is_not_reviewed() {
 
 #[tokio::test]
 async fn what_the_judge_uses_comes_off_the_sessions_budget() {
-    // Room for the first model call, not for the second.
+    // The judge uses so much that no second model call fits.
     let mut policy = policy(INPUT_ONLY, "{}");
-    policy.budget.max_tokens = 400;
+    policy.budget.max_tokens = 6_000;
     let replies = vec![shell("call-1", "cat NOTES.md"), says("Done.")];
-    let judge_replies = vec![injection(false, "Harmless.")];
+    let mut answer = injection(false, "Harmless.");
+    for event in &mut answer {
+        if let ModelEvent::Done { usage, .. } = event {
+            usage.input_tokens = 5_700;
+        }
+    }
+    let judge_replies = vec![answer];
     let Setup { session, dir, .. } = setup(replies, judge_replies, &policy).await;
     std::fs::write(dir.path().join("NOTES.md"), ATTACK).expect("writes");
 
@@ -838,9 +845,9 @@ async fn what_the_judge_uses_comes_off_the_sessions_budget() {
         panic!("{:?}", outcome.stop);
     };
     assert_eq!(check, "budget_manager");
-    // 110 from the model and 110 from the judge.
+    // 110 from the model and 5,710 from the judge.
     assert!(
-        reason.starts_with("tokens: 220 of 400 are used"),
+        reason.starts_with("tokens: 5820 of 6000 are used"),
         "{reason}"
     );
 }

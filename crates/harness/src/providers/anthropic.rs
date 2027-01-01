@@ -24,7 +24,7 @@ pub const API_VERSION: &str = "2023-06-01";
 
 /// This dialect requires an output limit on every request. Used when the
 /// request sets none.
-pub const DEFAULT_MAX_OUTPUT_TOKENS: u32 = 32_000;
+pub const DEFAULT_MAX_OUTPUT_TOKENS: u32 = super::ASSUMED_OUTPUT_TOKENS;
 
 /// Talks to an endpoint that speaks the Claude Messages dialect.
 ///

@@ -15,8 +15,8 @@ use milyan::guardrails::policy::{Policy, SandboxDriverKind};
 use milyan::guardrails::{
     CHECK_NAMES, GuardEvent, Guardrail, HookPoint, Record, Verdict, all_checks,
 };
-use milyan::providers::ModelRequest;
 use milyan::providers::pricing::{Price, PriceTable};
+use milyan::providers::{Estimate, ModelRequest};
 
 const DEVELOPMENT: &str = include_str!("../policies/development.yaml");
 const PRODUCTION: &str = include_str!("../policies/production.yaml");
@@ -440,14 +440,15 @@ fn prices() -> PriceTable {
     prices
 }
 
-/// A request whose estimate is `tokens`: four characters a token.
+/// A request whose estimate is `tokens`: four characters a token, and no
+/// reply.
 fn request(tokens: usize) -> ModelRequest {
     ModelRequest {
         model: MODEL.into(),
         system: Some("x".repeat(tokens * 4)),
         messages: vec![],
         tools: vec![],
-        max_output_tokens: None,
+        max_output_tokens: Some(0),
     }
 }
 
@@ -456,6 +457,13 @@ fn budget(max_tokens: u64, max_usd: &str) -> Policy {
         .replace("maxTokens: 2000000", &format!("maxTokens: {max_tokens}"))
         .replace("maxUsd: 5", &format!("maxUsd: {max_usd}"));
     Policy::from_yaml(&yaml).expect("parses")
+}
+
+fn input_only(tokens: u64) -> Estimate {
+    Estimate {
+        input_tokens: tokens,
+        output_tokens: 0,
+    }
 }
 
 /// One finished model call that used `input` and `output` tokens.
@@ -467,7 +475,7 @@ fn used(pipeline: &Pipeline, prices: &PriceTable, estimate: u64, input: u64, out
     };
     pipeline.record(&Record::ModelCall {
         model: MODEL,
-        estimated_tokens: estimate,
+        estimate: input_only(estimate),
         usage: Some(usage),
         cost_micro_usd: prices.cost_micro_usd(MODEL, usage),
     });
@@ -513,7 +521,7 @@ fn real_use_replaces_the_estimate() {
     assert_eq!(ask(2_000).verdict, Verdict::Allow);
     pipeline.record(&Record::ModelCall {
         model: MODEL,
-        estimated_tokens: 2_000,
+        estimate: input_only(2_000),
         usage: None,
         cost_micro_usd: None,
     });
@@ -549,6 +557,39 @@ fn the_money_limit_holds_for_a_model_with_a_price() {
         "{refused:?}"
     );
     assert_eq!(ask(9_000).verdict, Verdict::Allow);
+}
+
+#[test]
+fn the_reply_a_request_allows_is_set_aside_at_its_own_price() {
+    let prices = prices();
+    // 2 cents.
+    let pipeline = Pipeline::from_policy(&budget(2_000_000, "0.02"), &prices);
+    let ask = |output| {
+        let request = ModelRequest {
+            max_output_tokens: output,
+            ..request(1_000)
+        };
+        block_on(pipeline.run(&GuardEvent::ModelCall(&request), &ctx()))
+    };
+    // 1,000 in cost 0.1 cent. The 1.9 cents left pay for 1,900 tokens out,
+    // less one for rounding.
+    assert!(ends_with(&ask(Some(2_000)), "money: 0.0000 of 0.0200"));
+    assert!(ends_with(&ask(None), "money: 0.0000 of 0.0200"));
+    assert_eq!(pipeline.output_room(&request(1_000)), Some(1_899));
+    assert_eq!(ask(Some(1_899)).verdict, Verdict::Allow);
+    // All of it is set aside now.
+    assert_eq!(pipeline.output_room(&request(1_000)), Some(0));
+}
+
+#[test]
+fn the_room_for_a_reply_is_what_the_token_limit_leaves() {
+    let pipeline = Pipeline::from_policy(&budget(10_000, "5"), &PriceTable::new());
+    assert_eq!(pipeline.output_room(&request(4_000)), Some(6_000));
+    used(&pipeline, &PriceTable::new(), 0, 2_000, 1_000);
+    assert_eq!(pipeline.output_room(&request(4_000)), Some(3_000));
+    assert_eq!(pipeline.output_room(&request(8_000)), Some(0));
+    // Without the check nothing limits a reply.
+    assert_eq!(Pipeline::new(vec![]).output_room(&request(1)), None);
 }
 
 #[test]

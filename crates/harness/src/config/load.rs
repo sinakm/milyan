@@ -60,6 +60,12 @@ impl Config {
                     model.name
                 )));
             }
+            if model.max_output_tokens == Some(0) {
+                return Err(Error::Config(format!(
+                    "model {}: maxOutputTokens must be above 0",
+                    model.name
+                )));
+            }
             if model.context_window.is_some_and(|window| window < 1000) {
                 return Err(invalid(format!(
                     "model {}: contextWindow is in tokens and must be 1000 or more",

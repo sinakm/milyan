@@ -103,7 +103,7 @@ impl Judge {
             tools: Vec::new(),
             max_output_tokens: Some(OUTPUT_TOKENS),
         };
-        let permit = self.limiter.acquire(request.estimated_tokens()).await;
+        let permit = self.limiter.acquire(request.estimate().total()).await;
         let started = Instant::now();
         let reply = tokio::time::timeout(self.timeout, async {
             let mut stream = self

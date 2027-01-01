@@ -207,8 +207,14 @@ What to know:
 
 - **Tokens** are every token the endpoint counted, in and out, cached or
   not, summed over the session's model calls. A request is checked with an
-  estimate (a quarter of its characters) before it is sent; the real count
-  replaces the estimate when the reply ends.
+  estimate before it is sent: a quarter of its characters, plus the longest
+  reply it allows. The real count replaces the estimate when the reply ends.
+- **A reply is no longer than the budget can pay for.** When less than
+  32,000 tokens are left for it, milyan tells the endpoint the limit. A
+  reply cut off there ends the session as `budget_manager`. Two things stay
+  inexact. The input is an estimate. And an `openai` endpoint gets no limit
+  while more than 32,000 tokens are left, unless you set one:
+  `maxOutputTokens` in the model's entry, at most what the model can give.
 - **Money** needs a price for the model in the config. Without one the
   harness cannot count a cost: `maxUsd` is not enforced, and `milyan` says
   so in a `[budget]` line. `maxTokens` and `timeoutMinutes` still hold.

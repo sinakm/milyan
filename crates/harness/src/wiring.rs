@@ -514,6 +514,7 @@ impl Wiring {
             }),
             labels: Vec::new(),
             end_tools: None,
+            max_output_tokens: self.model.max_output_tokens,
         };
         Ok(Launched {
             session,

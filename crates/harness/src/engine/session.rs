@@ -21,12 +21,14 @@ use crate::context::{ContextLimits, ContextStore, TokenBudget};
 use crate::engine::workspace::{Joined, Workspaces};
 use crate::engine::{
     AgentId, CallContext, ContentBlock, Message, Role, StopReason, ToolCall, ToolDef, ToolResult,
+    Usage,
 };
+use crate::guardrails::execution::budget_manager;
 use crate::guardrails::pipeline::{Outcome, Pipeline};
 use crate::guardrails::{GuardEvent, Record, Verdict};
 use crate::providers::limiter::RateLimiter;
 use crate::providers::pricing::PriceTable;
-use crate::providers::{ModelEvent, ModelProvider, ModelRequest};
+use crate::providers::{ASSUMED_OUTPUT_TOKENS, Estimate, ModelEvent, ModelProvider, ModelRequest};
 use crate::telemetry::metrics::SessionMetrics;
 use crate::telemetry::otlp::ERROR_ATTRIBUTE;
 use crate::telemetry::{AttrValue, SpanId, SpanKind, Telemetry};
@@ -306,10 +308,48 @@ pub struct Session {
     /// session goes on when a check refuses it. `None`: the model's last
     /// answer ends the session.
     pub end_tools: Option<Arc<EndTools>>,
+    /// The longest reply to ask the model for, in tokens. `None`: what the
+    /// endpoint gives by itself. Near the end of the budget the session asks
+    /// for less.
+    pub max_output_tokens: Option<u32>,
 }
 
 /// The most tokens a summary of old messages may have.
 const SUMMARY_OUTPUT_TOKENS: u32 = 4000;
+
+/// The shortest reply worth a model call. With less left the budget check
+/// refuses the call.
+const LEAST_REPLY_TOKENS: u32 = 256;
+
+/// The estimate of a running model call, given back to the budget when the
+/// call fails or is dropped before its end.
+struct Booked<'a> {
+    session: &'a Session,
+    estimate: Estimate,
+    settled: bool,
+}
+
+impl Booked<'_> {
+    fn settle(&mut self, usage: Option<Usage>) {
+        self.settled = true;
+        let session = self.session;
+        session.guardrails.record(&Record::ModelCall {
+            model: &session.model,
+            estimate: self.estimate,
+            usage,
+            cost_micro_usd: usage
+                .and_then(|usage| session.prices.cost_micro_usd(&session.model, usage)),
+        });
+    }
+}
+
+impl Drop for Booked<'_> {
+    fn drop(&mut self) {
+        if !self.settled {
+            self.settle(None);
+        }
+    }
+}
 
 /// One model reply, collected from its stream.
 struct Reply {
@@ -477,13 +517,14 @@ impl Session {
             Ok(messages) => messages,
             Err(stop) => return Ok(Some(stop)),
         };
-        let request = ModelRequest {
+        let mut request = ModelRequest {
             model: self.model.clone(),
             system: self.system.clone(),
             messages,
             tools,
-            max_output_tokens: None,
+            max_output_tokens: self.max_output_tokens,
         };
+        let cut_to = self.fit_budget(&mut request);
         if let Some(stop) = self.refused(&GuardEvent::ModelCall(&request)).await {
             return Ok(Some(stop));
         }
@@ -587,7 +628,18 @@ impl Session {
             // `ToolUse` with no tool call: some endpoints say so when the
             // model changed its mind. Treat what it wrote as its answer.
             StopReason::EndTurn | StopReason::ToolUse => {}
-            StopReason::MaxTokens => return Ok(Some(Stop::MaxTokens)),
+            StopReason::MaxTokens => {
+                return Ok(Some(match cut_to {
+                    None => Stop::MaxTokens,
+                    Some(tokens) => Stop::Guardrail {
+                        check: budget_manager::NAME.into(),
+                        reason: format!(
+                            "the budget had room for a reply of {tokens} tokens, and the reply \
+                             was cut off there"
+                        ),
+                    },
+                }));
+            }
             StopReason::Refusal => return Ok(Some(Stop::Refused)),
             StopReason::Other(reason) => return Ok(Some(Stop::ModelStopped { reason })),
         }
@@ -602,6 +654,19 @@ impl Session {
             }
             Answer::End(stop) => Ok(Some(stop)),
         }
+    }
+
+    /// Lowers the longest reply the request allows to what the budget has
+    /// room for. `Some` is the new limit, when it is lower.
+    fn fit_budget(&self, request: &mut ModelRequest) -> Option<u32> {
+        let wanted = request.max_output_tokens.unwrap_or(ASSUMED_OUTPUT_TOKENS);
+        let room = u32::try_from(self.guardrails.output_room(request)?).unwrap_or(u32::MAX);
+        if room >= wanted {
+            return None;
+        }
+        let limit = room.max(LEAST_REPLY_TOKENS.min(wanted));
+        request.max_output_tokens = Some(limit);
+        Some(limit)
     }
 
     /// Runs the output checks on what the agent wants to end with.
@@ -758,6 +823,7 @@ impl Session {
                 labels: Vec::new(),
                 // A subagent answers its parent.
                 end_tools: None,
+                max_output_tokens: self.max_output_tokens,
             };
             self.observer.subagent_started(agent.as_str(), task);
             metrics.subagents += 1;
@@ -904,7 +970,7 @@ impl Session {
 
         // The transcript must fit the window of the model that reads it.
         let room = self.tokens.to_rough(allowed).saturating_mul(4);
-        let request = ModelRequest {
+        let mut request = ModelRequest {
             model: self.model.clone(),
             system: Some(compaction::SUMMARY_SYSTEM.to_string()),
             messages: vec![Message::text(
@@ -917,6 +983,7 @@ impl Session {
             tools: Vec::new(),
             max_output_tokens: Some(SUMMARY_OUTPUT_TOKENS),
         };
+        self.fit_budget(&mut request);
         if let Some(stop) = self.refused(&GuardEvent::ModelCall(&request)).await {
             return Ok(Err(stop));
         }
@@ -941,8 +1008,9 @@ impl Session {
         Ok(Ok(summarised))
     }
 
-    /// Sends one request and collects the streamed reply. `shown`: the
-    /// text of the reply goes to the observer.
+    /// Sends one request, which the checks have allowed, and collects the
+    /// streamed reply. `shown`: this is the agent's own reply, and its text
+    /// goes to the observer.
     async fn call_model(
         &self,
         request: ModelRequest,
@@ -950,6 +1018,11 @@ impl Session {
         metrics: &mut SessionMetrics,
         shown: bool,
     ) -> Result<Reply> {
+        let mut booked = Booked {
+            session: self,
+            estimate: request.estimate(),
+            settled: false,
+        };
         let span = self.telemetry.start_span(
             SpanKind::ModelCall,
             &format!("chat {}", self.model),
@@ -964,11 +1037,16 @@ impl Session {
             .set_attribute(span, "milyan.endpoint", text(self.provider.name()));
         // Held until the reply is complete, so the limiter counts this
         // call as in flight for its whole length.
-        let estimated_tokens = request.estimated_tokens();
-        // A request with an output limit has that limit in its estimate,
-        // so it is no measure for the input.
-        let measures_input = request.max_output_tokens.is_none();
-        let permit = self.limiter.acquire(estimated_tokens).await;
+        let Estimate {
+            input_tokens: estimated_input,
+            output_tokens: allowed_output,
+        } = booked.estimate;
+        // An agent's reply is rarely near its limit. Booking the limit would
+        // hold back other calls for tokens that nobody uses.
+        let permit = self
+            .limiter
+            .acquire(estimated_input + if shown { 0 } else { allowed_output })
+            .await;
         metrics.rate_limit_wait += permit.waited();
         self.telemetry.set_attribute(
             span,
@@ -1020,17 +1098,14 @@ impl Session {
         .await;
         let took = started.elapsed();
         let usage = reply.as_ref().ok().map(|(_, usage)| *usage);
-        self.guardrails.record(&Record::ModelCall {
-            model: &self.model,
-            estimated_tokens,
-            usage,
-            cost_micro_usd: usage.and_then(|usage| self.prices.cost_micro_usd(&self.model, usage)),
-        });
+        booked.settle(usage);
         match &reply {
             Ok((reply, usage)) => {
-                if measures_input {
+                // A summary's request is one block of text, unlike the
+                // requests the count is for.
+                if shown {
                     self.tokens.calibrate(
-                        estimated_tokens,
+                        estimated_input,
                         usage.input_tokens
                             + usage.cached_input_tokens
                             + usage.cache_write_input_tokens,
@@ -1293,7 +1368,7 @@ impl Session {
             for spent in judge.take_unbooked() {
                 self.guardrails.record(&Record::ModelCall {
                     model: judge.model(),
-                    estimated_tokens: 0,
+                    estimate: Estimate::default(),
                     usage: spent.usage,
                     cost_micro_usd: spent
                         .usage

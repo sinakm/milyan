@@ -24,6 +24,24 @@ pub struct Endpoint {
     pub api_key: SecretRef,
 }
 
+/// The longest reply a call is taken to give when its request sets no limit.
+/// The `anthropic` dialect, which must send one, sends this.
+pub const ASSUMED_OUTPUT_TOKENS: u32 = 32_000;
+
+/// The most tokens one model call is expected to use. In and out are kept
+/// apart because they have different prices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Estimate {
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+}
+
+impl Estimate {
+    pub fn total(&self) -> u64 {
+        self.input_tokens.saturating_add(self.output_tokens)
+    }
+}
+
 /// Everything one model call needs, in the harness's own format.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ModelRequest {
@@ -36,10 +54,19 @@ pub struct ModelRequest {
 }
 
 impl ModelRequest {
-    /// A rough count of the tokens this request will use, for the rate
-    /// limiter: a quarter of its characters, plus the reply it allows. The
-    /// real count replaces it when the endpoint reports one.
-    pub fn estimated_tokens(&self) -> u64 {
+    /// What the budget sets aside for this request: its input, and the
+    /// longest reply it allows. The real count replaces it when the endpoint
+    /// reports one.
+    pub fn estimate(&self) -> Estimate {
+        Estimate {
+            input_tokens: self.estimated_input_tokens(),
+            output_tokens: u64::from(self.max_output_tokens.unwrap_or(ASSUMED_OUTPUT_TOKENS)),
+        }
+    }
+
+    /// A rough count of the tokens of this request without its reply: a
+    /// quarter of its characters.
+    pub fn estimated_input_tokens(&self) -> u64 {
         let messages: usize = self
             .messages
             .iter()
@@ -54,7 +81,7 @@ impl ModelRequest {
             })
             .sum();
         let system = self.system.as_ref().map_or(0, String::len);
-        (system + messages + tools) as u64 / 4 + u64::from(self.max_output_tokens.unwrap_or(0))
+        (system + messages + tools) as u64 / 4
     }
 }
 

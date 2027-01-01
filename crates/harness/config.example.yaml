@@ -28,6 +28,9 @@ models:
     # The model's context window in tokens. With it, a session shrinks its
     # history before the window is full. Without it, never.
     contextWindow: 200000
+    # The longest reply to ask for, in tokens. Without it an openai endpoint
+    # applies its own limit, and the budget counts on at most 32000.
+    # maxOutputTokens: 32000
   # The model-based checks of the policy ask the entry named judge:
   # injection_detector, completion_verifier, objective_drift. Without this
   # entry those checks do nothing. Its calls count against the session's

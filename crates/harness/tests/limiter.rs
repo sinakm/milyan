@@ -8,8 +8,8 @@ use serde_json::json;
 use tokio::time::{Instant, sleep};
 
 use milyan::engine::{ContentBlock, Message, Role, ToolCall, ToolDef, ToolResult};
-use milyan::providers::ModelRequest;
 use milyan::providers::limiter::{LimiterConfig, Permit, RateLimiter, WINDOW};
+use milyan::providers::{ASSUMED_OUTPUT_TOKENS, Estimate, ModelRequest};
 
 const SECOND: Duration = Duration::from_secs(1);
 
@@ -253,8 +253,15 @@ fn a_request_is_estimated_from_its_size() {
         }],
         max_output_tokens: Some(1_000),
     };
-    // 1,500 characters in all, four to a token, plus the reply allowed.
-    assert_eq!(request.estimated_tokens(), 1_500 / 4 + 1_000);
+    // 1,500 characters in all, four to a token, and the reply allowed.
+    assert_eq!(
+        request.estimate(),
+        Estimate {
+            input_tokens: 1_500 / 4,
+            output_tokens: 1_000,
+        }
+    );
+    assert_eq!(request.estimate().total(), 1_375);
 
     let empty = ModelRequest {
         model: "m".into(),
@@ -263,5 +270,12 @@ fn a_request_is_estimated_from_its_size() {
         tools: vec![],
         max_output_tokens: None,
     };
-    assert_eq!(empty.estimated_tokens(), 0);
+    // A request without a limit is taken to get a long reply.
+    assert_eq!(
+        empty.estimate(),
+        Estimate {
+            input_tokens: 0,
+            output_tokens: u64::from(ASSUMED_OUTPUT_TOKENS),
+        }
+    );
 }

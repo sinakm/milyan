@@ -234,6 +234,10 @@ pub struct ModelConfig {
     /// The model's context window in tokens, as its provider states it.
     /// Without it the history is never shrunk.
     pub context_window: Option<u64>,
+    /// The longest reply to ask for, in tokens. Not above what the model can
+    /// give. Without it an `openai` endpoint applies its own limit, and the
+    /// budget counts on at most 32,000.
+    pub max_output_tokens: Option<u32>,
 }
 
 /// Prices of one model in US dollars per million tokens, as providers

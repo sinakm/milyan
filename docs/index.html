@@ -70,7 +70,7 @@
 <section class="split">
 <div>
 <h2>Guardrails that end the session</h2>
-<p>A policy file lists the allowed tools and hosts, and the limits on tokens, money and time. The budget is checked before each model call. The check works from an estimate, so one long reply can still go past it.</p>
+<p>A policy file lists the allowed tools and hosts, and the limits on tokens, money and time. The budget is checked before each model call. The check sets aside the longest reply the call may give, and near a limit milyan asks the model for a shorter one.</p>
 <p>Other checks stop an agent that repeats a failing call, ask a person before a listed tool runs, and have a second model look for injected instructions.</p>
 <p>Three checks are in place but always allow for now: <code>sensitive_data</code>, <code>test_integrity</code> and <code>data_leakage</code>.</p>
 <p><a href="https://github.com/sinakm/milyan#guardrails">See every check and its settings</a></p>
