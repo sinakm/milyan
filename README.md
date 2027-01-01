@@ -48,6 +48,14 @@ full tables, conditions and limits.
 
 ## Run a task
 
+Install the `milyan` command on Linux, with Rust 1.101 and a C compiler:
+
+```bash
+cargo install --locked --git https://github.com/sinakm/milyan milyan
+```
+
+Or run it from a clone with `cargo run -p milyan --`, as the examples below do.
+
 Write a config file. `apiKeyRef` is the name of an environment variable, not
 the key itself.
 

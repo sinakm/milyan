@@ -15,24 +15,76 @@
 <script src="name.js" defer></script>
 </head>
 <body>
+<div class="news"><div class="wrap">An early version, with no Terminal-Bench 2 score yet. <a href="benchmarks.html">See what has been measured</a></div></div>
 <header class="top"><div class="wrap">
+<a class="name" href="index.html" aria-current="page"><img src="icon.svg" width="32" height="32" alt="milyan, home"></a>
 <a href="benchmarks.html">Benchmarks</a>
 <a href="guide.html">Build guide</a>
+<a href="https://github.com/sinakm/milyan#readme">Docs</a>
 <a href="https://github.com/sinakm/milyan">GitHub</a>
 </div></header>
-<main>
-<div class="sign"><canvas id="name" width="140" height="58" role="img" aria-label="milyan, in solid letters with four squares"></canvas><noscript><img src="name.png" width="1260" height="522" alt="milyan"></noscript><button id="pause" type="button" hidden>Pause</button></div>
-<div class="hero"><div class="wrap">
+<main class="land">
+<div class="wrap">
+<div class="sign"><canvas id="name" width="177" height="63" role="img" aria-label="milyan, in black letters with four coloured squares"></canvas><noscript><img src="name.png" width="1122" height="438" alt="milyan"></noscript><button id="pause" type="button" hidden>Pause</button></div>
+
+<section class="split first">
+<div>
 <h1>An agent harness that stays out of the model’s way</h1>
-<p class="lead">milyan is written in Rust. It runs coding and security tasks against any endpoint that speaks the OpenAI or Claude API, inside a sandbox, under guardrails, and traces every turn.</p>
-<figure class="run">
-<div class="head"><strong>One session, 10.55 seconds</strong><button id="play" type="button" hidden>Play at real speed</button></div>
-<div class="bar" role="img" aria-label="Of 10.55 seconds, 10.50 were spent waiting for the model and 0.05 on everything else"><div class="wait"></div><div class="own"></div></div>
-<div class="ends"><span><b>10.50 s</b>waiting for the model</span><span class="mine"><b>0.05 s</b>milyan and its tools</span></div>
-<figcaption>The sample task <code style="background:none;padding:0">fizzbuzz</code> on <code style="background:none;padding:0">glm-5.4</code>, run on the host, drawn to scale. The two parts are added up, not shown in the order they happened. Measured once, at <a href="guide.html#step-9">step 9</a> of the build.</figcaption>
+<p class="lead">milyan runs coding and security tasks in a sandbox, under guardrails, and traces every turn. It is written in Rust.</p>
+<div class="copy"><code>cargo install --locked --git https://github.com/sinakm/milyan milyan</code><button type="button" hidden>Copy</button></div>
+<p><a href="https://github.com/sinakm/milyan#run-a-task">Write a config and run a task</a></p>
+</div>
+<figure class="term" id="demo">
+<div class="bar"><i></i><i></i><i></i><i></i><button type="button" hidden>Replay</button></div>
+<pre><code><span class="cmd">milyan run --config my-config.yaml "fix the failing tests"</span>
+<span class="t">[tool] shell {"command":"python3 -m unittest discover -s tests"}</span>
+<span class="bad">[tool] shell failed</span>
+<span class="t">[tool] read {"path":"stats.py"}</span>
+<span class="t">[tool] read ok</span>
+<span class="t">[tool] edit {"path":"stats.py","old_text":"len(values) - window)", …}</span>
+<span class="t">[tool] edit ok</span>
+<span class="t">[tool] shell {"command":"python3 -m unittest discover -s tests"}</span>
+<span class="t">[tool] shell ok</span>
+<span class="say">moving_average dropped its last window. Fixed, and every test passes.</span>
+<span class="t">[done] completed</span></code></pre>
+<figcaption>An example session, shortened</figcaption>
 </figure>
-</div></div>
-<div class="wrap page">
+</section>
+
+<section class="with" aria-labelledby="with">
+<h2 id="with">Works with</h2>
+<ul><li>OpenAI API</li><li>Claude API</li><li>Docker</li><li>Kubernetes</li><li>MCP</li><li>A2A</li><li>OpenTelemetry</li><li>Terminal-Bench 2</li></ul>
+</section>
+
+<section>
+<h2>A small core with hard edges</h2>
+<p class="lead">The model decides what to do. milyan decides what it may touch, what it may spend and when it has to stop.</p>
+<ul class="four">
+<li><svg viewBox="0 0 9 9" aria-hidden="true" shape-rendering="crispEdges"><path fill="#000" d="M0 0h9v1h-9zM0 1h1v1h-1zM8 1h1v1h-1zM0 2h1v1h-1zM8 2h1v1h-1zM0 3h1v1h-1zM8 3h1v1h-1zM0 4h1v1h-1zM8 4h1v1h-1zM0 5h1v1h-1zM8 5h1v1h-1zM0 6h1v1h-1zM8 6h1v1h-1zM0 7h1v1h-1zM8 7h1v1h-1zM0 8h9v1h-9z"/><path fill="#e10600" d="M3 3h3v1h-3zM3 4h3v1h-3zM3 5h3v1h-3z"/></svg><h3>Sandboxed</h3><p>Each session gets its own Docker container or Kubernetes pod. A local mode without isolation is there for throwaway work.</p></li>
+<li><svg viewBox="0 0 9 9" aria-hidden="true" shape-rendering="crispEdges"><path fill="#000" d="M0 0h2v1h-2zM7 0h2v1h-2zM0 1h2v1h-2zM7 1h2v1h-2zM0 2h2v1h-2zM7 2h2v1h-2zM0 3h2v1h-2zM7 3h2v1h-2zM0 4h2v1h-2zM7 4h2v1h-2zM0 5h2v1h-2zM7 5h2v1h-2zM0 6h2v1h-2zM7 6h2v1h-2zM0 7h2v1h-2zM7 7h2v1h-2zM0 8h2v1h-2zM7 8h2v1h-2z"/><path fill="#e10600" d="M5 6h1v1h-1z"/><path fill="#ff7a00" d="M4 4h1v1h-1z"/><path fill="#ffc800" d="M3 2h1v1h-1z"/></svg><h3>Guarded</h3><p>Checks run before text enters the context, before each model call, before each tool call and before the final answer.</p></li>
+<li><svg viewBox="0 0 9 9" aria-hidden="true" shape-rendering="crispEdges"><path fill="#000" d="M2 2h1v1h-1zM6 2h1v1h-1zM3 3h3v1h-3zM3 4h3v1h-3zM3 5h3v1h-3zM2 6h1v1h-1zM6 6h1v1h-1zM7 7h2v1h-2zM7 8h2v1h-2z"/><path fill="#e10600" d="M0 0h2v1h-2zM0 1h2v1h-2z"/><path fill="#ff7a00" d="M0 7h2v1h-2zM0 8h2v1h-2z"/><path fill="#ffc800" d="M7 0h2v1h-2zM7 1h2v1h-2z"/></svg><h3>Any model</h3><p>Point it at an endpoint that speaks the OpenAI or Claude API. The key stays in the harness.</p></li>
+<li><svg viewBox="0 0 9 9" aria-hidden="true" shape-rendering="crispEdges"><path fill="#000" d="M2 0h2v1h-2zM5 0h2v1h-2zM1 1h1v1h-1zM7 1h1v1h-1zM1 2h1v1h-1zM7 2h1v1h-1zM1 3h1v1h-1zM7 3h1v1h-1zM0 4h1v1h-1zM8 4h1v1h-1zM1 5h1v1h-1zM7 5h1v1h-1zM1 6h1v1h-1zM7 6h1v1h-1zM1 7h1v1h-1zM7 7h1v1h-1zM2 8h2v1h-2zM5 8h2v1h-2z"/><path fill="#e10600" d="M4 3h1v1h-1z"/><path fill="#ff7a00" d="M4 5h1v1h-1z"/></svg><h3>Open source</h3><p>Read it, change it and run it under the Apache 2.0 licence. No account is needed.</p></li>
+</ul>
+</section>
+
+<section class="split">
+<div>
+<h2>Guardrails that end the session</h2>
+<p>A policy file lists the allowed tools and hosts, and the limits on tokens, money and time. The budget is checked before each model call. The check works from an estimate, so one long reply can still go past it.</p>
+<p>Other checks stop an agent that repeats a failing call, ask a person before a listed tool runs, and have a second model look for injected instructions.</p>
+<p>Three checks are in place but always allow for now: <code>sensitive_data</code>, <code>test_integrity</code> and <code>data_leakage</code>.</p>
+<p><a href="https://github.com/sinakm/milyan#guardrails">See every check and its settings</a></p>
+</div>
+<figure class="term">
+<div class="bar"><i></i><i></i><i></i><i></i></div>
+<pre><code><span class="bad">[guardrail] budget_manager: Terminate { reason: "tokens: 1057 of 1200 are used and the next model call needs about 371" }</span>
+<span class="t">[done] stopped by check budget_manager: tokens: 1057 of 1200 are used and the next model call needs about 371</span>
+<span class="t">[done] steps=3 tool_calls=2 … input_tokens=1015 output_tokens=42</span></code></pre>
+<figcaption>Output of a real run with a limit of 1,200 tokens, from <a href="guide.html#step-15">step 15</a></figcaption>
+</figure>
+</section>
+
+<section>
 <h2>What happens in one turn</h2>
 <ol class="turn">
 <li><b>Fit the context</b><p>Old tool results are cleared or summarised when the history outgrows the model’s window.</p></li>
@@ -41,19 +93,29 @@
 <li><b>Check each tool call</b><p>Allowed tools, approval, loops, repeated failures and repeated actions.</p></li>
 <li><b>Run it in the sandbox</b><p>The result joins the history, and the next turn starts.</p></li>
 </ol>
+</section>
 
-<h2>What it works with</h2>
-<dl class="fits">
-<dt>Models</dt><dd>OpenAI Chat Completions and Claude Messages</dd>
-<dt>Sandboxes</dt><dd>A Docker container or a Kubernetes pod for each session, or a local directory with no isolation</dd>
-<dt>Tools</dt><dd>Read, search, edit and shell, plus MCP servers in four modes</dd>
-<dt>Other agents</dt><dd>Parallel subagents, and remote agents over A2A</dd>
-<dt>Traces</dt><dd>OpenTelemetry, one span for each step, model call and tool call</dd>
-<dt>Benchmarks</dt><dd>Your own tasks in YAML, or Terminal-Bench 2</dd>
-</dl>
+<section class="split flip">
+<figure class="run">
+<div class="head"><strong>One session, 10.55 seconds</strong><button id="play" type="button" hidden>Play at real speed</button></div>
+<div class="bar" role="img" aria-label="Of 10.55 seconds, 10.50 were spent waiting for the model and 0.05 on everything else"><div class="wait"></div><div class="own"></div></div>
+<div class="ends"><span><b>10.50 s</b>waiting for the model</span><span class="mine"><b>0.05 s</b>milyan and its tools</span></div>
+<figcaption>The sample task <code style="background:none;padding:0">fizzbuzz</code> on <code style="background:none;padding:0">glm-5.4</code>, run on the host, drawn to scale. The two parts are added up, not shown in the order they happened. Measured once, at <a href="guide.html#step-9">step 9</a> of the build.</figcaption>
+</figure>
+<div>
+<h2>The wait is the model’s</h2>
+<p>In this session milyan and its tools took 0.05 of 10.55 seconds. The harness itself peaked at 14.8 MB of memory.</p>
+<p><a href="benchmarks.html">See all benchmarks</a></p>
+</div>
+</section>
 
+<section class="split">
+<div>
 <h2>Many tools need not mean many tokens</h2>
-<p>One task with 46 MCP tools connected. The mode decides how much of them the model sees. One run each on <code>glm-5.4</code>, so read the direction, not the digits.</p>
+<p>MCP servers reach the model in four ways. Send every definition each time, let the model search for tools, rank them through FlowCortex, or let it write one script against all of them.</p>
+<p>This was one task with 46 tools connected, run once in each mode on <code>glm-5.4</code>. Read the direction, not the digits: the savings cost time.</p>
+<p><a href="https://github.com/sinakm/milyan#mcp-servers">Choose a mode for your servers</a></p>
+</div>
 <figure class="chart" data-chart="bars" data-columns="2">
 <figcaption>Writing a script against the tools used the fewest input tokens</figcaption>
 <div class="tbl">
@@ -69,17 +131,40 @@
 </table>
 </div>
 </figure>
-<p>The saving has a price in time. <a href="benchmarks.html">See all benchmarks</a>, with their conditions and limits.</p>
+</section>
 
-<h2>Run a task</h2>
-<p>Name your model endpoint in a config file, as the <a href="https://github.com/sinakm/milyan#run-a-task">README shows</a>, then:</p>
-<pre><code>export MY_MODEL_KEY=...
-cargo run -p milyan -- run --config my-config.yaml --workdir /path/to/project "add a test for parse_date"</code></pre>
+<section>
+<div class="railhead"><h2>Built step by step, in the open</h2><div class="move"><button type="button" hidden aria-label="Earlier steps">‹</button><button type="button" hidden aria-label="Later steps">›</button></div></div>
+<p class="lead">The build guide records each step: what was decided, what was tested and what did not work.</p>
+<ul class="steps" tabindex="0" aria-label="Steps of the build">
+<li><a href="guide.html#step-6"><span>Step 6</span><b>Walking skeleton</b><p>A task goes in, a model is called, tools run, and the loop ends when the model answers.</p></a></li>
+<li><a href="guide.html#step-9"><span>Step 9</span><b>Docker sandbox</b><p>Each session runs in its own container and sees one directory of the host.</p></a></li>
+<li><a href="guide.html#step-11"><span>Step 11</span><b>OpenTelemetry export</b><p>Each step, model call and tool call becomes a span. Checked against Jaeger.</p></a></li>
+<li><a href="guide.html#step-14"><span>Step 14</span><b>Toolbox</b><p>One small program inside the container runs the commands and file work of a session.</p></a></li>
+<li><a href="guide.html#step-15"><span>Step 15</span><b>Guardrails and budget</b><p>Limits on tools, tokens, money and time that do not depend on a model.</p></a></li>
+<li><a href="guide.html#step-17"><span>Step 17</span><b>Code mode</b><p>The model writes one script against all its tools, and only the answer comes back.</p></a></li>
+<li><a href="guide.html#step-18"><span>Step 18</span><b>Context manager</b><p>A session shrinks its own history before the model’s window is full.</p></a></li>
+<li><a href="guide.html#step-21"><span>Step 21</span><b>Worktrees</b><p>Subagents that run at the same time each work in their own copy of the code.</p></a></li>
+<li><a href="guide.html#step-22"><span>Step 22</span><b>Outside agents</b><p>The model can hand a task to an agent elsewhere over the Agent2Agent protocol.</p></a></li>
+<li><a href="guide.html#step-24"><span>Step 24</span><b>Secret redactor</b><p>The harness holds the keys. The model works without seeing them.</p></a></li>
+<li><a href="guide.html#step-25"><span>Step 25</span><b>Checks by a judge</b><p>A second model looks for injected instructions and for claims the log does not show.</p></a></li>
+<li><a href="guide.html#step-26"><span>Step 26</span><b>Kubernetes sandbox</b><p>A session can run in its own pod, with its network closed.</p></a></li>
+</ul>
+<p><a href="guide.html">Read the whole build guide</a></p>
+</section>
 
-<h2>What is missing</h2>
-<p>milyan is an early version. Three guardrail checks (<code>sensitive_data</code>, <code>test_integrity</code> and <code>data_leakage</code>) are in place but always allow. No Terminal-Bench 2 score has been measured yet. The <a href="guide.html">build guide</a> tells how each part was designed, built and tested.</p>
+<section class="end">
+<h2>Give it a task</h2>
+<div class="copy"><code>cargo install --locked --git https://github.com/sinakm/milyan milyan</code><button type="button" hidden>Copy</button></div>
+<p>Linux, with Rust 1.101 and a C compiler. <a href="https://github.com/sinakm/milyan#run-a-task">Write a config and run a task</a></p>
+</section>
 </div>
 </main>
-<footer><div class="wrap">milyan is open source under the Apache 2.0 licence.</div></footer>
+<footer><div class="wrap cols">
+<div><img src="logo.svg" width="252" height="90" alt="milyan"><p>Open source under the Apache 2.0 licence.</p></div>
+<ul><li><a href="index.html">Home</a></li><li><a href="benchmarks.html">Benchmarks</a></li><li><a href="guide.html">Build guide</a></li></ul>
+<ul><li><a href="https://github.com/sinakm/milyan#run-a-task">Run a task</a></li><li><a href="https://github.com/sinakm/milyan#run-a-benchmark">Run a benchmark</a></li><li><a href="https://github.com/sinakm/milyan#guardrails">Guardrails</a></li><li><a href="https://github.com/sinakm/milyan#mcp-servers">MCP servers</a></li><li><a href="https://github.com/sinakm/milyan#run-in-docker">Docker</a></li><li><a href="https://github.com/sinakm/milyan#run-in-kubernetes">Kubernetes</a></li></ul>
+<ul><li><a href="https://github.com/sinakm/milyan">Source on GitHub</a></li><li><a href="https://github.com/sinakm/milyan/issues">Issues</a></li><li><a href="https://github.com/sinakm/milyan/blob/main/LICENSE">Licence</a></li></ul>
+</div></footer>
 </body>
 </html>

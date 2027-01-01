@@ -17,9 +17,9 @@ Small fixes, refactors and dependency updates need no step.
 
 GitHub Pages serves `docs/` from `main` at https://sinakm.github.io/milyan/. A push to `main` publishes it. `index.html` is the landing page, `benchmarks.html` holds the measurements, `guide.html` is the build guide.
 
-The pages are plain HTML, CSS and JavaScript with no build step. `style.css` is shared. `site.js` draws each chart from the table inside its `<figure data-chart="...">`, so change a number in the table only. Load nothing from other sites; the font is in `docs/fonts/`.
+The pages are plain HTML, CSS and JavaScript with no build step. `style.css` is shared. `site.js` draws each chart from the table inside its `<figure data-chart="...">`, so change a number in the table only. The header and footer are repeated in all three pages, so change them together. Load nothing from other sites; the font is in `docs/fonts/`.
 
-The look is light only: white, black and red, with orange and yellow in the picture of the name. `name.js` draws that picture on the landing page. `logo.svg` is the small name with red squares, and `icon.svg` is the four squares in black, red, orange and yellow. `name.png` (README) and `social.png` (link previews) are still frames of the same picture: make them again when `name.js` changes.
+The look is light only: white, black and red, with orange and yellow in the picture of the name. `name.js` draws that picture on the landing page: flat letters, no depth or shadow, with a band of dithered light. `logo.svg` is the small name with red squares, and `icon.svg` is the four squares in black, red, orange and yellow. `name.png` (README) and `social.png` (link previews) are still frames of the same picture: make them again when `name.js` changes.
 
 When a benchmark is run for publication:
 

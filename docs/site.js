@@ -164,3 +164,72 @@ if (play) {
     requestAnimationFrame(frame);
   });
 }
+
+// Buttons that copy the command beside them.
+for (const box of document.querySelectorAll(".copy")) {
+  const button = box.querySelector("button");
+  button.hidden = !navigator.clipboard;
+  button.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(box.querySelector("code").textContent);
+      button.textContent = "Copied";
+    } catch {
+      button.textContent = "Not copied";
+    }
+    setTimeout(() => { button.textContent = "Copy"; }, 2000);
+  });
+}
+
+// The example session: the command is typed, then the output appears line by
+// line. It keeps its full height, and it stands still for reduced motion.
+const demo = document.querySelector("#demo");
+if (demo && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  const replay = demo.querySelector("button");
+  const [command, ...output] = demo.querySelectorAll("pre span");
+  const text = command.textContent;
+  const rest = el("span", "off");
+  let round = 0;
+  const wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
+  const perform = async () => {
+    const mine = ++round;
+    for (const line of output) line.classList.add("off");
+    for (let end = 0; end <= text.length; end++) {
+      if (mine !== round) return;
+      rest.textContent = text.slice(end);
+      command.replaceChildren(text.slice(0, end), rest);
+      await wait(28);
+    }
+    for (const line of output) {
+      await wait(line.textContent.includes("{") || line.className.includes("say") ? 900 : 350);
+      if (mine !== round) return;
+      line.classList.remove("off");
+    }
+  };
+  replay.hidden = false;
+  replay.addEventListener("click", perform);
+  new IntersectionObserver(([entry], watcher) => {
+    if (!entry.isIntersecting) return;
+    watcher.disconnect();
+    perform();
+  }, { threshold: 0.3 }).observe(demo);
+}
+
+// Buttons that move the row of build steps.
+const steps = document.querySelector(".steps");
+if (steps) {
+  const [back, on] = document.querySelectorAll(".move button");
+  const update = () => {
+    back.disabled = steps.scrollLeft < 4;
+    on.disabled = steps.scrollLeft + steps.clientWidth > steps.scrollWidth - 4;
+  };
+  const move = (way) => {
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    steps.scrollBy({ left: way * steps.clientWidth * 0.8, behavior: still ? "auto" : "smooth" });
+  };
+  back.hidden = on.hidden = false;
+  back.addEventListener("click", () => move(-1));
+  on.addEventListener("click", () => move(1));
+  steps.addEventListener("scroll", update, { passive: true });
+  addEventListener("resize", update);
+  update();
+}
