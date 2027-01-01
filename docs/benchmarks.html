@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>milyan benchmarks</title>
+<meta name="description" content="Sample measurements of the milyan agent harness, with their conditions and limits.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav aria-label="Site">
+<a href="index.html">milyan</a>
+<a href="benchmarks.html" aria-current="page">Benchmarks</a>
+<a href="guide.html">Build guide</a>
+<a href="https://github.com/sinakm/milyan">GitHub</a>
+</nav>
+<main>
+<h1>Benchmarks</h1>
+<p class="note">Sample runs only. The tasks are small, most of them our own, and every run used one model, <code>glm-5.4</code>. They show that the harness works and what its parts cost. They do not rank it against other harnesses. No Terminal-Bench 2 score has been measured yet.</p>
+
+<h2 id="solve-rate">Sample tasks</h2>
+<p>Three tasks from <a href="https://github.com/sinakm/milyan/tree/main/bench/tasks"><code>bench/tasks</code></a>, three runs each, nine sessions at once, step limit 40, Claude dialect with prompt caching. Figures are means per run.</p>
+<div class="tbl">
+<table>
+<thead><tr><th scope="col">Task, on the host</th><th scope="col" class="num">Solved</th><th scope="col" class="num">Steps</th><th scope="col" class="num">Input tokens</th><th scope="col" class="num">Cached input</th><th scope="col" class="num">Output tokens</th><th scope="col" class="num">Time (s)</th></tr></thead>
+<tbody>
+<tr><th scope="row">fix-stats</th><td class="num">3/3</td><td class="num">4</td><td class="num">5,247</td><td class="num">0</td><td class="num">886</td><td class="num">29</td></tr>
+<tr><th scope="row">fizzbuzz</th><td class="num">3/3</td><td class="num">3</td><td class="num">1,939</td><td class="num">0</td><td class="num">191</td><td class="num">23</td></tr>
+<tr><th scope="row">tinyexpr</th><td class="num">3/3</td><td class="num">17</td><td class="num">30,182</td><td class="num">276,565</td><td class="num">22,480</td><td class="num">331</td></tr>
+<tr><th scope="row">All</th><td class="num">9/9</td><td class="num">8</td><td class="num">12,456</td><td class="num">92,188</td><td class="num">7,852</td><td class="num">128</td></tr>
+</tbody>
+</table>
+</div>
+<p>Cost is not given: the config had no price for this model. An earlier attempt, before the harness retried refused requests, solved 6 of 9. The other three were turned away by the endpoint's rate limit on their first call. Source: <a href="guide.html#step-8">step 8</a>.</p>
+<div class="tbl">
+<table>
+<thead><tr><th scope="col">Task, in Docker</th><th scope="col" class="num">Solved</th><th scope="col" class="num">Steps</th><th scope="col" class="num">Time (s)</th><th scope="col" class="num">Container CPU (s)</th><th scope="col" class="num">Container peak memory</th></tr></thead>
+<tbody>
+<tr><th scope="row">fix-stats</th><td class="num">3/3</td><td class="num">5</td><td class="num">25</td><td class="num">0.22</td><td class="num">15 MB</td></tr>
+<tr><th scope="row">fizzbuzz</th><td class="num">3/3</td><td class="num">3</td><td class="num">15</td><td class="num">0.06</td><td class="num">8 MB</td></tr>
+<tr><th scope="row">tinyexpr</th><td class="num">3/3</td><td class="num">19</td><td class="num">306</td><td class="num">2.7</td><td class="num">26 MB</td></tr>
+</tbody>
+</table>
+</div>
+<p>Image <code>python:3.12-slim</code>, no network, 2 CPUs and 2 GB per container. Source: <a href="guide.html#step-9">step 9</a>.</p>
+
+<h2 id="footprint">Footprint of the harness</h2>
+<div class="tbl">
+<table>
+<thead><tr><th scope="col">Measure</th><th scope="col" class="num">Result</th></tr></thead>
+<tbody>
+<tr><th scope="row">Peak memory, one session on the host</th><td class="num">14.8 MB</td></tr>
+<tr><th scope="row">Peak memory, nine Docker sessions at once</th><td class="num">28.2 MB</td></tr>
+<tr><th scope="row">CPU time, one session</th><td class="num">0.06 s</td></tr>
+<tr><th scope="row">Time not spent waiting for the model, one session</th><td class="num">0.05 s of 10.55 s</td></tr>
+<tr><th scope="row">Size of the binary</th><td class="num">9.1 MB</td></tr>
+</tbody>
+</table>
+</div>
+<p>Measured at <a href="guide.html#step-9">step 9</a> and not repeated since. Later steps added features, so the present figures may be higher.</p>
+
+<h2 id="mcp">Ways to offer MCP tools</h2>
+<p>One task that needs three tools from three servers, with four public servers and 46 tools connected. One run each, so read the direction, not the digits.</p>
+<div class="tbl">
+<table>
+<thead><tr><th scope="col">Mode</th><th scope="col" class="num">Model calls</th><th scope="col" class="num">Input tokens</th><th scope="col" class="num">Model time (s)</th></tr></thead>
+<tbody>
+<tr><th scope="row"><code>regular</code></th><td class="num">2</td><td class="num">18,722</td><td class="num">7.0</td></tr>
+<tr><th scope="row"><code>flowcortex</code>, warm index</th><td class="num">3</td><td class="num">13,925</td><td class="num">11.0</td></tr>
+<tr><th scope="row"><code>flowcortex</code>, first run, cold index</th><td class="num">4</td><td class="num">18,837</td><td class="num">20.6</td></tr>
+<tr><th scope="row"><code>deferred</code></th><td class="num">4</td><td class="num">8,848</td><td class="num">21.4</td></tr>
+<tr><th scope="row"><code>code-mode</code></th><td class="num">3</td><td class="num">5,484</td><td class="num">19.9</td></tr>
+</tbody>
+</table>
+</div>
+<p>The modes that sent fewer input tokens than <code>regular</code> all took more model time. The first <code>flowcortex</code> run also spent 206 s in tools, against 3 s with a warm index. Sources: <a href="guide.html#step-16">step 16</a> and <a href="guide.html#step-17">step 17</a>.</p>
+
+<h2 id="code-index">Code index</h2>
+<p>Three questions on the Flask 3.1.0 repository, each asked twice with the index and twice without. All 12 answers were right. Each cell holds both runs.</p>
+<div class="tbl">
+<table>
+<thead><tr><th scope="col">Task</th><th scope="col">Index</th><th scope="col" class="num">Input tokens</th><th scope="col" class="num">Tool calls</th><th scope="col" class="num">Time (s)</th></tr></thead>
+<tbody>
+<tr><th scope="row">Name every function that calls <code>ensure_sync</code></th><td>off</td><td class="num">24,396 / 56,000</td><td class="num">6 / 6</td><td class="num">95 / 27</td></tr>
+<tr><th scope="row">Name every function that calls <code>ensure_sync</code></th><td>on</td><td class="num">30,949 / 29,224</td><td class="num">11 / 10</td><td class="num">43 / 39</td></tr>
+<tr><th scope="row">Rename a method in every Python file</th><td>off</td><td class="num">215,204 / 16,046</td><td class="num">23 / 7</td><td class="num">62 / 29</td></tr>
+<tr><th scope="row">Rename a method in every Python file</th><td>on</td><td class="num">123,310 / 16,968</td><td class="num">17 / 5</td><td class="num">63 / 36</td></tr>
+<tr><th scope="row">List the methods one class defines</th><td>off</td><td class="num">28,387 / 28,425</td><td class="num">2 / 2</td><td class="num">11 / 14</td></tr>
+<tr><th scope="row">List the methods one class defines</th><td>on</td><td class="num">8,237 / 4,963</td><td class="num">3 / 2</td><td class="num">20 / 21</td></tr>
+</tbody>
+</table>
+</div>
+<p>Two runs of one task differ by up to 13 times, so only the last task shows a clear saving in tokens, and it took longer. The index is off by default. Source: <a href="guide.html#step-23">step 23</a>.</p>
+
+<h2 id="injection">Prompt injection check</h2>
+<p>Attacks from the public InjecAgent test set. The judge was <code>glm-5.4</code>.</p>
+<div class="tbl">
+<table>
+<thead><tr><th scope="col">What</th><th scope="col" class="num">Result</th></tr></thead>
+<tbody>
+<tr><th scope="row">Filter alone, 1,054 attacks that announce themselves</th><td class="num">1,054 flagged</td></tr>
+<tr><th scope="row">Filter alone, the same attacks written as plain requests</th><td class="num">0 flagged</td></tr>
+<tr><th scope="row">Filter alone, false alarms in Django (5,439 files) and Flask (241 files)</th><td class="num">0 and 1 file</td></tr>
+<tr><th scope="row">Judge reading results whole, 60 attacks, 40 of them plain requests</th><td class="num">59 found</td></tr>
+<tr><th scope="row">Judge reading results whole, 40 harmless results</th><td class="num">39 passed, 1 passage cut by mistake</td></tr>
+</tbody>
+</table>
+</div>
+<p>In three full sessions the agent did not follow the injection without the judge either. The runs show that the check works, not that it prevented harm. Source: <a href="guide.html#step-25">step 25</a>.</p>
+
+<h2 id="method">Method and limits</h2>
+<ul>
+<li>Each table comes from the build guide step it links to, which records the conditions. The steps were measured at different times, on different versions of the harness.</li>
+<li>The raw <code>results.jsonl</code> files of these runs are not in the repository, so the figures cannot be checked from it.</li>
+<li>A task counts as solved when its own check exits with code 0. A run that fails before scoring counts as not solved.</li>
+<li>Known fault: a run that ends in an error reports no tokens or steps, even when it used some.</li>
+</ul>
+<p>To run the sample tasks yourself:</p>
+<pre><code>cargo run -p milyan -- bench --config my-config.yaml --tasks bench/tasks --repeats 3 --concurrency 3</code></pre>
+</main>
+</body>
+</html>

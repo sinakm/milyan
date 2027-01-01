@@ -1,10 +1,10 @@
 # milyan
 
-Agent harness in Rust. `README.md` says how to use it. `docs/index.html` says how it was designed and built, step by step.
+Agent harness in Rust. `README.md` says how to use it. `docs/guide.html` says how it was designed and built, step by step.
 
 ## Keep the build guide current
 
-`docs/index.html` is edited by hand and is the only copy. When a change adds a feature or changes how one works, update it in the same commit:
+`docs/guide.html` is edited by hand and is the only copy. When a change adds a feature or changes how one works, update it in the same commit:
 
 1. Add a section for the new step at the end of `<main>`, with `id="step-N"`, and link it in the `<nav>` list. Cover what was added, how it works, how it was checked with real results, and its limits.
 2. Update "Where it stands": the date, the number of steps, and the "Still open" list.
@@ -12,6 +12,16 @@ Agent harness in Rust. `README.md` says how to use it. `docs/index.html` says ho
 4. Add the step to "Build steps" in `README.md`.
 
 Small fixes, refactors and dependency updates need no step.
+
+## Website
+
+GitHub Pages serves `docs/` from `main` at https://sinakm.github.io/milyan/. A push to `main` publishes it. `index.html` is the landing page, `benchmarks.html` holds the measurements, `guide.html` is the build guide.
+
+When a benchmark is run for publication:
+
+1. Commit its raw `results.jsonl` under `docs/benchmarks/`, and link it from `benchmarks.html`. Check it for private details first.
+2. State the model, date, commit, number of runs and conditions beside the table. Report failed runs too.
+3. Update the short tables in `README.md` and `index.html` when a headline number changes.
 
 This repository is public. Keep employer and client names, internal systems, personal paths, account names and credentials out of the guide and the code.
 

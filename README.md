@@ -15,8 +15,22 @@ ways (`regular`, `deferred`, `flowcortex`, `code-mode`). A session keeps its
 history inside the model's context window, and an agent can give tasks to
 subagents. The other checks are still stubs.
 
-The [build guide](docs/index.html) tells how the harness was designed and built,
-step by step. Download it and open it in a browser.
+Website: [sinakm.github.io/milyan](https://sinakm.github.io/milyan/). The
+[build guide](https://sinakm.github.io/milyan/guide.html) tells how the harness
+was designed and built, step by step.
+
+## Sample results
+
+Small samples on one model (`glm-5.4`), not a comparison with other harnesses.
+The [benchmarks page](https://sinakm.github.io/milyan/benchmarks.html) has the
+full tables, conditions and limits.
+
+| Measured | Result |
+| --- | --- |
+| Three sample tasks, three runs each, in Docker | 9 of 9 solved |
+| Peak memory of the harness, one session | 14.8 MB |
+| Input tokens, one task with 46 MCP tools, `regular` mode | 18,722 |
+| The same task in `code-mode` | 5,484 |
 
 ## Layout
 
