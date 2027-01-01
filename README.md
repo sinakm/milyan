@@ -15,6 +15,9 @@ ways (`regular`, `deferred`, `flowcortex`, `code-mode`). A session keeps its
 history inside the model's context window, and an agent can give tasks to
 subagents. The other checks are still stubs.
 
+The [build guide](docs/index.html) tells how the harness was designed and built,
+step by step. Download it and open it in a browser.
+
 ## Layout
 
 | Crate | Path | What it is |
