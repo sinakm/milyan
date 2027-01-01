@@ -17,6 +17,8 @@ Small fixes, refactors and dependency updates need no step.
 
 GitHub Pages serves `docs/` from `main` at https://sinakm.github.io/milyan/. A push to `main` publishes it. `index.html` is the landing page, `benchmarks.html` holds the measurements, `guide.html` is the build guide.
 
+The pages are plain HTML, CSS and JavaScript with no build step. `style.css` is shared. `site.js` draws each chart from the table inside its `<figure data-chart="...">`, so change a number in the table only. Load nothing from other sites; the font is in `docs/fonts/`.
+
 When a benchmark is run for publication:
 
 1. Commit its raw `results.jsonl` under `docs/benchmarks/`, and link it from `benchmarks.html`. Check it for private details first.

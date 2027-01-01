@@ -5,41 +5,76 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>milyan: an agent harness in Rust</title>
 <meta name="description" content="An agent harness in Rust that runs coding and security tasks in a sandbox, under guardrails, with every turn traced.">
+<link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
+<script src="site.js" defer></script>
 </head>
 <body>
-<nav aria-label="Site">
-<a href="index.html" aria-current="page">milyan</a>
+<header class="top"><div class="wrap">
+<a class="name" href="index.html" aria-current="page">milyan</a>
 <a href="benchmarks.html">Benchmarks</a>
 <a href="guide.html">Build guide</a>
 <a href="https://github.com/sinakm/milyan">GitHub</a>
-</nav>
+</div></header>
 <main>
-<h1>milyan</h1>
-<p>An agent harness written in Rust. It runs coding and security tasks against any model endpoint that speaks the OpenAI API or the Claude API, inside a sandbox, under guardrails, with every turn traced.</p>
+<div class="hero"><div class="wrap">
+<h1>An agent harness that stays out of the model’s way</h1>
+<p class="lead">milyan is written in Rust. It runs coding and security tasks against any endpoint that speaks the OpenAI or Claude API, inside a sandbox, under guardrails, and traces every turn.</p>
+<figure class="run">
+<div class="head"><strong>One session, 10.55 seconds</strong><button id="play" type="button" hidden>Play at real speed</button></div>
+<div class="bar" role="img" aria-label="Of 10.55 seconds, 10.50 were spent waiting for the model and 0.05 on everything else"><div class="wait"></div><div class="own"></div></div>
+<div class="ends"><span><b>10.50 s</b>waiting for the model</span><span class="mine"><b>0.05 s</b>milyan and its tools</span></div>
+<figcaption>The sample task <code style="background:none;padding:0">fizzbuzz</code> on <code style="background:none;padding:0">glm-5.4</code>, run on the host, drawn to scale. The two parts are added up, not shown in the order they happened. Measured once, at <a href="guide.html#step-9">step 9</a> of the build.</figcaption>
+</figure>
+</div></div>
+<div class="wrap page">
+<h2>What happens in one turn</h2>
+<ol class="turn">
+<li><b>Fit the context</b><p>Old tool results are cleared or summarised when the history outgrows the model’s window.</p></li>
+<li><b>Check the budget</b><p>The session stops here when its tokens, money or time have run out.</p></li>
+<li class="model"><b>Call the model</b><p>The reply is streamed. Refused requests are sent again, within the endpoint’s rate limits.</p></li>
+<li><b>Check each tool call</b><p>Allowed tools, approval, loops, repeated failures and repeated actions.</p></li>
+<li><b>Run it in the sandbox</b><p>The result joins the history, and the next turn starts.</p></li>
+</ol>
 
-<h2>Sample results</h2>
+<h2>What it works with</h2>
+<dl class="fits">
+<dt>Models</dt><dd>OpenAI Chat Completions and Claude Messages</dd>
+<dt>Sandboxes</dt><dd>A Docker container or a Kubernetes pod for each session, or a local directory with no isolation</dd>
+<dt>Tools</dt><dd>Read, search, edit and shell, plus MCP servers in four modes</dd>
+<dt>Other agents</dt><dd>Parallel subagents, and remote agents over A2A</dd>
+<dt>Traces</dt><dd>OpenTelemetry, one span for each step, model call and tool call</dd>
+<dt>Benchmarks</dt><dd>Your own tasks in YAML, or Terminal-Bench 2</dd>
+</dl>
+
+<h2>Many tools need not mean many tokens</h2>
+<p>One task with 46 MCP tools connected. The mode decides how much of them the model sees. One run each on <code>glm-5.4</code>, so read the direction, not the digits.</p>
+<figure class="chart" data-chart="bars" data-columns="2">
+<figcaption>Writing a script against the tools used the fewest input tokens</figcaption>
 <div class="tbl">
 <table>
-<thead><tr><th scope="col">What was measured</th><th scope="col" class="num">Result</th></tr></thead>
+<thead><tr><th scope="col">Mode</th><th scope="col" class="num">Model calls</th><th scope="col" class="num">Input tokens</th><th scope="col" class="num">Model time (s)</th></tr></thead>
 <tbody>
-<tr><th scope="row">Three small sample tasks, three runs each, in Docker</th><td class="num">9 of 9 solved</td></tr>
-<tr><th scope="row">Peak memory of the harness process, one session</th><td class="num">14.8 MB</td></tr>
-<tr><th scope="row">Input tokens for one task with 46 MCP tools, <code>regular</code> and <code>code-mode</code></th><td class="num">18,722 and 5,484</td></tr>
+<tr><th scope="row"><code>regular</code></th><td class="num">2</td><td class="num">18,722</td><td class="num">7.0</td></tr>
+<tr><th scope="row"><code>flowcortex</code>, warm index</th><td class="num">3</td><td class="num">13,925</td><td class="num">11.0</td></tr>
+<tr><th scope="row"><code>flowcortex</code>, first run, cold index</th><td class="num">4</td><td class="num">18,837</td><td class="num">20.6</td></tr>
+<tr><th scope="row"><code>deferred</code></th><td class="num">4</td><td class="num">8,848</td><td class="num">21.4</td></tr>
+<tr><th scope="row"><code>code-mode</code></th><td class="num">3</td><td class="num">5,484</td><td class="num">19.9</td></tr>
 </tbody>
 </table>
 </div>
-<p>These are small samples on one model, <code>glm-5.4</code>, not a comparison with other harnesses. The <a href="benchmarks.html">benchmarks page</a> has the full tables and their limits.</p>
+</figure>
+<p>The saving has a price in time. <a href="benchmarks.html">See all benchmarks</a>, with their conditions and limits.</p>
 
-<h2>Read more</h2>
-<ul>
-<li><a href="benchmarks.html">Benchmarks</a>: what was measured, how, and what it does not show.</li>
-<li><a href="guide.html">Build guide</a>: how the harness was designed and built, step by step.</li>
-<li><a href="https://github.com/sinakm/milyan#readme">README</a>: how to configure and run it.</li>
-</ul>
+<h2>Run a task</h2>
+<p>Name your model endpoint in a config file, as the <a href="https://github.com/sinakm/milyan#run-a-task">README shows</a>, then:</p>
+<pre><code>export MY_MODEL_KEY=...
+cargo run -p milyan -- run --config my-config.yaml --workdir /path/to/project "add a test for parse_date"</code></pre>
 
-<h2>Status</h2>
-<p>A walking skeleton. Three guardrail checks (<code>sensitive_data</code>, <code>test_integrity</code> and <code>data_leakage</code>) are in place but always allow. The guide lists <a href="guide.html#now">where it stands</a>.</p>
+<h2>What is missing</h2>
+<p>milyan is an early version. Three guardrail checks (<code>sensitive_data</code>, <code>test_integrity</code> and <code>data_leakage</code>) are in place but always allow. No Terminal-Bench 2 score has been measured yet. The <a href="guide.html">build guide</a> tells how each part was designed, built and tested.</p>
+</div>
 </main>
+<footer><div class="wrap">milyan is open source under the Apache 2.0 licence.</div></footer>
 </body>
 </html>

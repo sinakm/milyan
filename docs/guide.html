@@ -4,33 +4,32 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>milyan build guide</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
 <style>
-:root{--bg:#fbfbf9;--fg:#22241f;--mut:#62665c;--line:#dcddd6;--code:#f0f1ec;--acc:#9a3d12}
-@media(prefers-color-scheme:dark){:root{--bg:#191a17;--fg:#e6e7e1;--mut:#a3a79b;--line:#383a34;--code:#242621;--acc:#f0996b}}
-*{box-sizing:border-box}html{scroll-padding-top:1rem}
-body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,sans-serif;display:grid;grid-template-columns:17rem minmax(0,1fr)}
-nav{position:sticky;top:0;height:100vh;overflow:auto;padding:1.5rem 1rem;border-right:1px solid var(--line);font-size:.875rem}
-nav ul{list-style:none;margin:.5rem 0 1rem;padding:0}nav a{display:block;padding:.2rem 0;color:var(--mut);text-decoration:none}nav a:hover{color:var(--acc)}
-main{padding:2rem clamp(1rem,4vw,4rem) 6rem;max-width:62rem}
-a{color:var(--acc)}a:focus-visible,summary:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-h1,h2,h3,h4{line-height:1.25;text-wrap:balance}h1{font-size:2.2rem;margin:0 0 .5rem}h2{font-size:1.6rem;margin:0 0 1rem}h3{font-size:1.15rem;margin:2rem 0 .5rem}h4{margin:1.5rem 0 .4rem}
+.guide{display:grid;grid-template-columns:17rem minmax(0,1fr);max-width:84rem;margin:0 auto}
+.toc{position:sticky;top:0;height:100vh;overflow:auto;padding:1.5rem 1rem 1.5rem clamp(1rem,2vw,2rem);border-right:1px solid var(--line);font-size:.95rem}
+.toc ul{list-style:none;margin:.5rem 0 1.25rem;padding:0}.toc a{display:block;padding:.2rem 0;color:var(--mut);text-decoration:none}.toc a:hover{color:var(--acc);text-decoration:underline}
+main{padding:2.5rem clamp(1rem,4vw,4rem) 6rem;min-width:0}
+h1{font-size:clamp(2.2rem,5vw,3.2rem);font-weight:800;font-stretch:112%;margin:0 0 .75rem}h2{font-size:1.75rem;font-weight:750;font-stretch:108%;margin:0 0 1rem}h3{font-size:1.2rem;margin:2.25rem 0 .5rem}h4{margin:1.5rem 0 .4rem}
 section{padding-top:2.5rem;margin-top:3rem;border-top:1px solid var(--line)}
-p,li{max-width:72ch}code{font:.875em ui-monospace,Consolas,monospace;background:var(--code);padding:.1em .3em;border-radius:3px;overflow-wrap:break-word}
-pre{background:var(--code);padding:1rem;overflow:auto;border-radius:4px;line-height:1.45}pre code{background:none;padding:0;overflow-wrap:normal}
-.tbl{overflow-x:auto;margin:1rem 0}table{border-collapse:collapse;font-size:.92rem;min-width:50%}th,td{border:1px solid var(--line);padding:.45rem .65rem;text-align:left;vertical-align:top}th{background:var(--code)}
-summary{cursor:pointer}.box{font-size:.8rem;color:var(--mut);border:1px solid var(--line);padding:0 .35rem;border-radius:3px}
-.note{border:1px solid var(--line);background:var(--code);padding:.8rem 1rem;border-radius:4px}
-figure{margin:1.5rem 0}figcaption{color:var(--mut);font-size:.85rem;margin-top:.5rem}
-.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:.75rem}.flow div{border:1px solid var(--line);padding:.8rem;border-radius:4px}.flow b,.flow span{display:block}.flow span{color:var(--mut);font-size:.9rem}
-@media(max-width:800px){body{display:block}nav{position:static;height:auto;max-height:40vh;border-right:0;border-bottom:1px solid var(--line)}}
+summary{cursor:pointer}.box{font-size:.85rem;color:var(--mut);border:1px solid var(--line);padding:0 .35rem;border-radius:3px}
+.note{background:var(--code);padding:.9rem 1.1rem}
+figure{margin:1.5rem 0}figcaption{color:var(--mut);font-size:.9rem;margin-top:.5rem}
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:1rem}.flow div{border-top:3px solid var(--s1);padding:.6rem 0}.flow b,.flow span{display:block}.flow span{color:var(--mut);font-size:.95rem}
+@media(max-width:800px){.guide{display:block}.toc{position:static;height:auto;max-height:40vh;border-right:0;border-bottom:1px solid var(--line)}}
 </style>
 </head>
 <body>
-<nav aria-label="Contents">
-<strong>milyan build guide</strong>
+<header class="top"><div class="wrap">
+<a class="name" href="index.html">milyan</a>
+<a href="benchmarks.html">Benchmarks</a>
+<a href="guide.html" aria-current="page">Build guide</a>
+<a href="https://github.com/sinakm/milyan">GitHub</a>
+</div></header>
+<div class="guide">
+<nav class="toc" aria-label="Contents">
 <ul>
-<li><a href="index.html">Home</a></li>
-<li><a href="benchmarks.html">Benchmarks</a></li>
 <li><a href="#now">Where it stands</a></li>
 <li><a href="#spec">Original spec</a></li>
 </ul>
@@ -99,7 +98,7 @@ figure{margin:1.5rem 0}figcaption{color:var(--mut);font-size:.85rem;margin-top:.
 <tr><td>Parallel subagents</td><td>Decided</td><td>Capped in number, spending counted against one session budget, own git worktree when editing. See Subagents and A2A.</td></tr>
 <tr><td>A2A</td><td>Decided</td><td>In scope, outbound only. The harness can hand tasks to outside agents over the Agent2Agent protocol. See Subagents and A2A.</td></tr>
 <tr><td>Language</td><td>Decided</td><td>Rust for the whole harness, including the toolbox and code index. See Language.</td></tr>
-<tr><td>Repo layout</td><td>Proposed</td><td>Its own <code>harness/</code> repo, outside <code>flowcortex-gateway</code>; the gateway does not change. See Repo placement.</td></tr>
+<tr><td>Repo layout</td><td>Proposed</td><td>Its own <code>harness/</code> repo, outside <code>flowcortex-gateway</code>; the gateway does not change.</td></tr>
 <tr><td>Benchmarks</td><td>Proposed</td><td>SWE-bench Verified subset, Terminal-Bench, Cybench. See Benchmark plan.</td></tr>
 <tr><td>Code knowledge graph</td><td>Open</td><td>Worth an experiment, not a default. See Memory.</td></tr>
 </tbody></table>
@@ -3712,5 +3711,6 @@ networkpolicy  milyan-s-1798756096909-1-36664-proxy  15s  this machine, process 
 </div>
 </section>
 </main>
+</div>
 </body>
 </html>

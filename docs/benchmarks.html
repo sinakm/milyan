@@ -5,18 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>milyan benchmarks</title>
 <meta name="description" content="Sample measurements of the milyan agent harness, with their conditions and limits.">
+<link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
+<script src="site.js" defer></script>
 </head>
 <body>
-<nav aria-label="Site">
-<a href="index.html">milyan</a>
+<header class="top"><div class="wrap">
+<a class="name" href="index.html">milyan</a>
 <a href="benchmarks.html" aria-current="page">Benchmarks</a>
 <a href="guide.html">Build guide</a>
 <a href="https://github.com/sinakm/milyan">GitHub</a>
-</nav>
-<main>
+</div></header>
+<main class="wrap page">
 <h1>Benchmarks</h1>
-<p class="note">Sample runs only. The tasks are small, most of them our own, and every run used one model, <code>glm-5.4</code>. They show that the harness works and what its parts cost. They do not rank it against other harnesses. No Terminal-Bench 2 score has been measured yet.</p>
+<p class="intro">Sample runs only. The tasks are small, most of them our own, and every run used one model, <code>glm-5.4</code>. They show that the harness works and what its parts cost. They do not rank it against other harnesses. No Terminal-Bench 2 score has been measured yet.</p>
 
 <h2 id="solve-rate">Sample tasks</h2>
 <p>Three tasks from <a href="https://github.com/sinakm/milyan/tree/main/bench/tasks"><code>bench/tasks</code></a>, three runs each, nine sessions at once, step limit 40, Claude dialect with prompt caching. Figures are means per run.</p>
@@ -61,6 +63,8 @@
 
 <h2 id="mcp">Ways to offer MCP tools</h2>
 <p>One task that needs three tools from three servers, with four public servers and 46 tools connected. One run each, so read the direction, not the digits.</p>
+<figure class="chart" data-chart="bars" data-columns="2,3">
+<figcaption>Fewer input tokens than <code>regular</code> meant more waiting for the model</figcaption>
 <div class="tbl">
 <table>
 <thead><tr><th scope="col">Mode</th><th scope="col" class="num">Model calls</th><th scope="col" class="num">Input tokens</th><th scope="col" class="num">Model time (s)</th></tr></thead>
@@ -73,10 +77,13 @@
 </tbody>
 </table>
 </div>
+</figure>
 <p>The modes that sent fewer input tokens than <code>regular</code> all took more model time. The first <code>flowcortex</code> run also spent 206 s in tools, against 3 s with a warm index. Sources: <a href="guide.html#step-16">step 16</a> and <a href="guide.html#step-17">step 17</a>.</p>
 
 <h2 id="code-index">Code index</h2>
-<p>Three questions on the Flask 3.1.0 repository, each asked twice with the index and twice without. All 12 answers were right. Each cell holds both runs.</p>
+<p>Three questions on the Flask 3.1.0 repository, each asked twice with the index and twice without. All 12 answers were right. In the table, each cell holds both runs.</p>
+<figure class="chart wide" data-chart="dots">
+<figcaption>Input tokens per run. Only the last task shows a clear saving.</figcaption>
 <div class="tbl">
 <table>
 <thead><tr><th scope="col">Task</th><th scope="col">Index</th><th scope="col" class="num">Input tokens</th><th scope="col" class="num">Tool calls</th><th scope="col" class="num">Time (s)</th></tr></thead>
@@ -90,22 +97,26 @@
 </tbody>
 </table>
 </div>
-<p>Two runs of one task differ by up to 13 times, so only the last task shows a clear saving in tokens, and it took longer. The index is off by default. Source: <a href="guide.html#step-23">step 23</a>.</p>
+</figure>
+<p>The scale is logarithmic. Two runs of one task differ by up to 13 times, so only the last task shows a clear saving in tokens, and it took longer. The index is off by default. Source: <a href="guide.html#step-23">step 23</a>.</p>
 
 <h2 id="injection">Prompt injection check</h2>
 <p>Attacks from the public InjecAgent test set. The judge was <code>glm-5.4</code>.</p>
+<figure class="chart wide" data-chart="share">
+<figcaption>The filter misses attacks written as plain requests. The judge finds them.</figcaption>
 <div class="tbl">
 <table>
-<thead><tr><th scope="col">What</th><th scope="col" class="num">Result</th></tr></thead>
+<thead><tr><th scope="col">Test</th><th scope="col" class="num">Handled correctly</th><th scope="col" class="num">Out of</th></tr></thead>
 <tbody>
-<tr><th scope="row">Filter alone, 1,054 attacks that announce themselves</th><td class="num">1,054 flagged</td></tr>
-<tr><th scope="row">Filter alone, the same attacks written as plain requests</th><td class="num">0 flagged</td></tr>
-<tr><th scope="row">Filter alone, false alarms in Django (5,439 files) and Flask (241 files)</th><td class="num">0 and 1 file</td></tr>
-<tr><th scope="row">Judge reading results whole, 60 attacks, 40 of them plain requests</th><td class="num">59 found</td></tr>
-<tr><th scope="row">Judge reading results whole, 40 harmless results</th><td class="num">39 passed, 1 passage cut by mistake</td></tr>
+<tr><th scope="row">Filter, attacks that announce themselves</th><td class="num">1,054</td><td class="num">1,054</td></tr>
+<tr><th scope="row">Filter, the same attacks as plain requests</th><td class="num">0</td><td class="num">1,054</td></tr>
+<tr><th scope="row">Judge, attacks, 40 of them plain requests</th><td class="num">59</td><td class="num">60</td></tr>
+<tr><th scope="row">Judge, harmless results let through</th><td class="num">39</td><td class="num">40</td></tr>
 </tbody>
 </table>
 </div>
+</figure>
+<p>Run over real source code, the filter raised no false alarm in Django (5,439 files) and one in Flask (241 files).</p>
 <p>In three full sessions the agent did not follow the injection without the judge either. The runs show that the check works, not that it prevented harm. Source: <a href="guide.html#step-25">step 25</a>.</p>
 
 <h2 id="method">Method and limits</h2>
@@ -118,5 +129,6 @@
 <p>To run the sample tasks yourself:</p>
 <pre><code>cargo run -p milyan -- bench --config my-config.yaml --tasks bench/tasks --repeats 3 --concurrency 3</code></pre>
 </main>
+<footer><div class="wrap">milyan is open source under the Apache 2.0 licence.</div></footer>
 </body>
 </html>
