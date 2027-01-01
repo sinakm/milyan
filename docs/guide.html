@@ -3747,6 +3747,13 @@ networkpolicy  milyan-s-1798756096909-1-36664-proxy  15s  this machine, process 
 <li>The rate limiter still books the input only for an agent’s own calls. Booking the longest reply would hold back other calls for tokens that nobody uses.</li>
 </ul>
 <p class="note">This is a tight limit, not an exact one. The input is estimated from its length. An <code>openai</code> endpoint is sent no limit while more than 32,000 tokens are left, unless <code>maxOutputTokens</code> is set, because some of them refuse a limit above what the model can give.</p>
+<h3>The judge asks the budget first</h3>
+<p>Calls to the judge were booked after they had run. The judge could spend tokens that the agent itself would have been refused.</p>
+<ul>
+<li>The judge now sets its estimate aside in the session’s budget before each question, as the agent does. A question that does not fit is not asked.</li>
+<li>The policy key <code>judge.onError</code> decides what happens then, as for any question without an answer: <code>allow</code> lets the text through, <code>block</code> refuses it.</li>
+<li>Every model call now goes through the same budget: the agent, its subagents, summaries of the history, and the judge.</li>
+</ul>
 <!-- step 30 ends here -->
 </section>
 </main>

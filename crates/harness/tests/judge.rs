@@ -852,6 +852,27 @@ async fn what_the_judge_uses_comes_off_the_sessions_budget() {
     );
 }
 
+#[tokio::test]
+async fn a_question_the_budget_has_no_room_for_is_not_asked() {
+    for (on_error, stop) in [("allow", true), ("block", false)] {
+        // Room for an answer of the agent, not for one of the judge.
+        let mut policy = policy(OUTPUT_ONLY, &format!("{{onError: {on_error}}}"));
+        policy.budget.max_tokens = 1_500;
+        let judge_replies = vec![review(true, true, "")];
+        let Setup { session, judge, .. } = setup(vec![says("Done.")], judge_replies, &policy).await;
+
+        let outcome = session.run_measured("go").await;
+
+        assert!(judge.requests().is_empty(), "{on_error}");
+        // Without an answer of the judge the policy decides, as ever.
+        let completed = matches!(outcome.ended, Ok(Stop::Completed));
+        assert_eq!(completed, stop, "{on_error}: {:?}", outcome.ended);
+        let totals = session.guardrails.judge().expect("a judge").totals();
+        assert!(totals.failed >= 1 && totals.failed == totals.calls);
+        assert_eq!(totals.usage, Usage::default());
+    }
+}
+
 // --- The policy ------------------------------------------------------------
 
 #[test]

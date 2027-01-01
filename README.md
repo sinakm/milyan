@@ -240,8 +240,10 @@ What to know:
 Three checks ask a second model, the judge. They run only when the config
 has a model entry named `judge`; without it `milyan` prints a `[judge]` line
 that says they do nothing. The judge has no tools and no history. What it
-reads has passed the redactor. Its calls count against the session's budget
-and are in the `[done]` totals; a `[judge] calls=… failed=… tokens=…` line
+reads has passed the redactor. Its calls are paid from the session's budget,
+and a question the budget has no room for is not asked: `onError` then
+decides, as for any question without an answer. They
+are in the `[done]` totals; a `[judge] calls=… failed=… tokens=…` line
 says how much of the totals they are.
 
 | Check | When | What it does |

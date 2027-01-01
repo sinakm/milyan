@@ -169,8 +169,13 @@ pub fn all_checks_with(
     prices: &PriceTable,
     judge: Option<Arc<Judge>>,
 ) -> Vec<Arc<dyn Guardrail>> {
-    use execution::budget_manager::{BudgetManager, Ledger};
+    use execution::budget_manager::{self, BudgetManager, Ledger};
     let ledger = Ledger::new(policy.budget.clone(), prices.clone());
+    if let Some(judge) = &judge
+        && policy.check_enabled(budget_manager::NAME)
+    {
+        judge.pay_from(ledger.clone());
+    }
     let tools = &policy.tools;
     let review = output::review::Review::new(judge.clone(), &policy.judge);
     vec![

@@ -54,6 +54,11 @@ impl Ledger {
         self.used.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// What a call cost. `None` for a model without a price.
+    pub(crate) fn cost(&self, model: &str, usage: Usage) -> Option<u64> {
+        self.prices.cost_micro_usd(model, usage)
+    }
+
     /// What the estimate of a call costs, input and output each at its own
     /// price. 0 for a model without a price.
     fn estimated_cost(&self, model: &str, estimate: Estimate) -> u64 {
@@ -113,7 +118,7 @@ impl Ledger {
 
     /// Sets the estimate of a model call aside, or says why the call may
     /// not start.
-    fn reserve(&self, model: &str, estimate: Estimate) -> Result<(), String> {
+    pub(crate) fn reserve(&self, model: &str, estimate: Estimate) -> Result<(), String> {
         if let Some(reason) = self.out_of_time() {
             return Err(reason);
         }
@@ -144,7 +149,13 @@ impl Ledger {
 
     /// Gives the estimate of an ended call back and books what the call
     /// really used. A call that failed used nothing the harness knows of.
-    fn settle(&self, model: &str, estimate: Estimate, usage: Option<Usage>, cost: Option<u64>) {
+    pub(crate) fn settle(
+        &self,
+        model: &str,
+        estimate: Estimate,
+        usage: Option<Usage>,
+        cost: Option<u64>,
+    ) {
         let estimated_cost = self.estimated_cost(model, estimate);
         let mut used = self.used();
         used.reserved_tokens = used.reserved_tokens.saturating_sub(estimate.total());

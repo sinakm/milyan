@@ -1363,19 +1363,6 @@ impl Session {
         if let Some(check) = &judged.decided_by {
             self.observer.guardrail(check, &judged.verdict);
         }
-        // What the checks' own model calls used comes off the budget.
-        if let Some(judge) = self.guardrails.judge() {
-            for spent in judge.take_unbooked() {
-                self.guardrails.record(&Record::ModelCall {
-                    model: judge.model(),
-                    estimate: Estimate::default(),
-                    usage: spent.usage,
-                    cost_micro_usd: spent
-                        .usage
-                        .and_then(|usage| self.prices.cost_micro_usd(judge.model(), usage)),
-                });
-            }
-        }
         judged
     }
 

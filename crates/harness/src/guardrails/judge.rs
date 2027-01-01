@@ -2,20 +2,22 @@
 //!
 //! A check gives it a fixed question and the text to judge, and gets one
 //! JSON object back. The judge has no tools and keeps no history, so text
-//! it reads cannot make it act. What its calls use is booked to the
-//! session, like the calls of the main model.
+//! it reads cannot make it act. Its calls are paid from the budget of the
+//! session, like the calls of the main model: a question the budget has no
+//! room for is not asked.
 
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use serde_json::Value;
 
 use crate::engine::{Message, Role, Usage};
+use crate::guardrails::execution::budget_manager::Ledger;
 use crate::providers::limiter::RateLimiter;
-use crate::providers::{ModelEvent, ModelProvider, ModelRequest};
+use crate::providers::{Estimate, ModelEvent, ModelProvider, ModelRequest};
 
 /// The name of the config's model entry that judges.
 pub const MODEL_ENTRY: &str = "judge";
@@ -27,29 +29,36 @@ const OUTPUT_TOKENS: u32 = 1500;
 /// How long one question may take.
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(90);
 
-/// One call of the judge that the session has not booked yet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Spent {
-    /// `None` when the call failed.
-    pub usage: Option<Usage>,
-}
-
 /// Everything the judge did in one session.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct JudgeTotals {
     /// Questions asked, failed ones included.
     pub calls: u64,
-    /// Questions with no usable answer: the endpoint failed, the time ran
-    /// out, or the answer was not the JSON object asked for.
+    /// Questions with no usable answer: the budget had no room, the
+    /// endpoint failed, the time ran out, or the answer was not the JSON
+    /// object asked for.
     pub failed: u64,
     pub usage: Usage,
     pub time: Duration,
 }
 
-#[derive(Default)]
-struct State {
-    unbooked: Vec<Spent>,
-    totals: JudgeTotals,
+/// What one question has set aside in the session's budget. It goes back
+/// when the question ends, also when nobody waits for the answer any more.
+struct Booked<'a> {
+    ledger: &'a Ledger,
+    model: &'a str,
+    estimate: Estimate,
+    usage: Option<Usage>,
+}
+
+impl Drop for Booked<'_> {
+    fn drop(&mut self) {
+        let cost = self
+            .usage
+            .and_then(|usage| self.ledger.cost(self.model, usage));
+        self.ledger
+            .settle(self.model, self.estimate, self.usage, cost);
+    }
 }
 
 /// A model that answers the questions of checks.
@@ -58,7 +67,10 @@ pub struct Judge {
     limiter: RateLimiter,
     model: String,
     timeout: Duration,
-    state: Mutex<State>,
+    /// The budget of the session. Empty when the policy has the budget
+    /// check switched off.
+    ledger: OnceLock<Arc<Ledger>>,
+    totals: Mutex<JudgeTotals>,
 }
 
 impl Judge {
@@ -69,8 +81,15 @@ impl Judge {
             limiter,
             model: model.to_string(),
             timeout: DEFAULT_TIMEOUT,
-            state: Mutex::default(),
+            ledger: OnceLock::new(),
+            totals: Mutex::default(),
         })
+    }
+
+    /// Pays every question from `ledger` from now on. A judge serves one
+    /// session, so a second budget is ignored.
+    pub(crate) fn pay_from(&self, ledger: Arc<Ledger>) {
+        let _ = self.ledger.set(ledger);
     }
 
     /// Model id as the endpoint knows it.
@@ -78,18 +97,13 @@ impl Judge {
         &self.model
     }
 
-    fn state(&self) -> std::sync::MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// The calls made since this was last asked, for the session's budget.
-    pub fn take_unbooked(&self) -> Vec<Spent> {
-        std::mem::take(&mut self.state().unbooked)
-    }
-
     /// Everything the judge did so far.
     pub fn totals(&self) -> JudgeTotals {
-        self.state().totals
+        *self.lock_totals()
+    }
+
+    fn lock_totals(&self) -> std::sync::MutexGuard<'_, JudgeTotals> {
+        self.totals.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Asks one question. `instructions` is the check's own fixed text;
@@ -103,7 +117,23 @@ impl Judge {
             tools: Vec::new(),
             max_output_tokens: Some(OUTPUT_TOKENS),
         };
-        let permit = self.limiter.acquire(request.estimate().total()).await;
+        let estimate = request.estimate();
+        let mut booked = None;
+        if let Some(ledger) = self.ledger.get() {
+            if let Err(reason) = ledger.reserve(&self.model, estimate) {
+                let mut totals = self.lock_totals();
+                totals.calls += 1;
+                totals.failed += 1;
+                return Err(format!("the budget has no room for the question: {reason}"));
+            }
+            booked = Some(Booked {
+                ledger,
+                model: &self.model,
+                estimate,
+                usage: None,
+            });
+        }
+        let permit = self.limiter.acquire(estimate.total()).await;
         let started = Instant::now();
         let reply = tokio::time::timeout(self.timeout, async {
             let mut stream = self
@@ -138,18 +168,20 @@ impl Judge {
                     + usage.output_tokens,
             );
         }
+        if let Some(booked) = &mut booked {
+            booked.usage = usage;
+        }
         let answer = reply.and_then(|(text, _)| {
             json_object(&text).ok_or_else(|| "the answer was not a JSON object".to_string())
         });
-        let mut state = self.state();
-        state.unbooked.push(Spent { usage });
-        state.totals.calls += 1;
-        state.totals.time += took;
+        let mut totals = self.lock_totals();
+        totals.calls += 1;
+        totals.time += took;
         if let Some(usage) = usage {
-            state.totals.usage.add(usage);
+            totals.usage.add(usage);
         }
         if answer.is_err() {
-            state.totals.failed += 1;
+            totals.failed += 1;
         }
         answer
     }
