@@ -159,7 +159,9 @@ impl Drop for Counted<'_, '_> {
 /// Watches a session as it runs. Every method does nothing by default, so an
 /// observer implements only what it wants to see.
 pub trait Observer: Send + Sync {
-    /// The next piece of the model's text.
+    /// The next piece of the model's text. When a check can refuse an
+    /// answer, text comes one whole reply at a time, and a refused answer
+    /// does not come at all.
     fn text(&self, _delta: &str) {}
     /// A tool call passed its checks and is about to run.
     fn tool_started(&self, _call: &ToolCall) {}
@@ -320,6 +322,17 @@ const SUMMARY_OUTPUT_TOKENS: u32 = 4000;
 /// The shortest reply worth a model call. With less left the budget check
 /// refuses the call.
 const LEAST_REPLY_TOKENS: u32 = 256;
+
+/// What becomes of the text of a reply while it arrives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Text {
+    /// The agent's own words, shown as they come.
+    Live,
+    /// The agent's own words, held back: a check may refuse them.
+    Held,
+    /// A summary for the history. Nobody sees it.
+    Internal,
+}
 
 /// The estimate of a running model call, given back to the budget when the
 /// call fails or is dropped before its end.
@@ -529,8 +542,18 @@ impl Session {
             return Ok(Some(stop));
         }
 
-        let reply = self.call_model(request, span, metrics, true).await?;
-        *final_text = reply.text.clone();
+        let held = self.guardrails.can_refuse_output();
+        let how = if held { Text::Held } else { Text::Live };
+        let reply = self.call_model(request, span, metrics, how).await?;
+        let mut accept = || {
+            if held && !reply.text.is_empty() {
+                self.observer.text(&reply.text);
+            }
+            *final_text = reply.text.clone();
+        };
+        if !held {
+            accept();
+        }
 
         self.context
             .append(
@@ -543,6 +566,13 @@ impl Session {
             .await?;
 
         if !reply.calls.is_empty() {
+            // Text beside an end tool call is part of an answer. Scripts can
+            // call end tools too, so only the end of the calls tells.
+            let wait = held && self.end_tools.is_some();
+            if held && !wait {
+                accept();
+            }
+            let mut refused = false;
             let mut results = Vec::new();
             let mut rest = &reply.calls[..];
             while !rest.is_empty() {
@@ -583,6 +613,7 @@ impl Session {
                     match self.judge_answer(&end_answer(&reply.text, &ended)).await {
                         Answer::Accepted => {}
                         Answer::Again(note) => {
+                            refused = true;
                             stop = None;
                             self.reopen();
                             // In place of the result that said the session
@@ -593,6 +624,7 @@ impl Session {
                             }
                         }
                         Answer::End(why) => {
+                            refused = true;
                             stop = Some(why);
                             self.reopen();
                         }
@@ -611,6 +643,9 @@ impl Session {
                     })
                 }));
             }
+            if wait && !refused {
+                accept();
+            }
             self.context
                 .append(
                     agent,
@@ -624,28 +659,42 @@ impl Session {
         }
 
         // Only a reply the model chose to end counts as an answer.
-        match reply.stop_reason {
+        let broken_off = match reply.stop_reason {
             // `ToolUse` with no tool call: some endpoints say so when the
             // model changed its mind. Treat what it wrote as its answer.
-            StopReason::EndTurn | StopReason::ToolUse => {}
-            StopReason::MaxTokens => {
-                return Ok(Some(match cut_to {
-                    None => Stop::MaxTokens,
-                    Some(tokens) => Stop::Guardrail {
-                        check: budget_manager::NAME.into(),
-                        reason: format!(
-                            "the budget had room for a reply of {tokens} tokens, and the reply \
+            StopReason::EndTurn | StopReason::ToolUse => None,
+            StopReason::MaxTokens => Some(match cut_to {
+                None => Stop::MaxTokens,
+                Some(tokens) => Stop::Guardrail {
+                    check: budget_manager::NAME.into(),
+                    reason: format!(
+                        "the budget had room for a reply of {tokens} tokens, and the reply \
                              was cut off there"
-                        ),
-                    },
-                }));
+                    ),
+                },
+            }),
+            StopReason::Refusal => Some(Stop::Refused),
+            StopReason::Other(reason) => Some(Stop::ModelStopped { reason }),
+        };
+        if let Some(stop) = broken_off {
+            // It ends the session either way. The checks only decide
+            // whether anyone sees what there is of it.
+            if held
+                && !reply.text.is_empty()
+                && matches!(self.judge_answer(&reply.text).await, Answer::Accepted)
+            {
+                accept();
             }
-            StopReason::Refusal => return Ok(Some(Stop::Refused)),
-            StopReason::Other(reason) => return Ok(Some(Stop::ModelStopped { reason })),
+            return Ok(Some(stop));
         }
 
         match self.judge_answer(&reply.text).await {
-            Answer::Accepted => Ok(Some(Stop::Completed)),
+            Answer::Accepted => {
+                if held {
+                    accept();
+                }
+                Ok(Some(Stop::Completed))
+            }
             Answer::Again(note) => {
                 self.context
                     .append(agent, Message::text(Role::User, note))
@@ -988,7 +1037,7 @@ impl Session {
             return Ok(Err(stop));
         }
         let summary = self
-            .call_model(request, step_span, metrics, false)
+            .call_model(request, step_span, metrics, Text::Internal)
             .await?
             .text;
         if summary.trim().is_empty() {
@@ -1009,15 +1058,15 @@ impl Session {
     }
 
     /// Sends one request, which the checks have allowed, and collects the
-    /// streamed reply. `shown`: this is the agent's own reply, and its text
-    /// goes to the observer.
+    /// streamed reply.
     async fn call_model(
         &self,
         request: ModelRequest,
         step_span: SpanId,
         metrics: &mut SessionMetrics,
-        shown: bool,
+        how: Text,
     ) -> Result<Reply> {
+        let own_reply = how != Text::Internal;
         let mut booked = Booked {
             session: self,
             estimate: request.estimate(),
@@ -1045,7 +1094,7 @@ impl Session {
         // hold back other calls for tokens that nobody uses.
         let permit = self
             .limiter
-            .acquire(estimated_input + if shown { 0 } else { allowed_output })
+            .acquire(estimated_input + if own_reply { 0 } else { allowed_output })
             .await;
         metrics.rate_limit_wait += permit.waited();
         self.telemetry.set_attribute(
@@ -1062,7 +1111,7 @@ impl Session {
             while let Some(event) = stream.next().await {
                 match event? {
                     ModelEvent::TextDelta(delta) => {
-                        if shown {
+                        if how == Text::Live {
                             self.observer.text(&delta);
                         }
                         text.push_str(&delta);
@@ -1103,7 +1152,7 @@ impl Session {
             Ok((reply, usage)) => {
                 // A summary's request is one block of text, unlike the
                 // requests the count is for.
-                if shown {
+                if own_reply {
                     self.tokens.calibrate(
                         estimated_input,
                         usage.input_tokens

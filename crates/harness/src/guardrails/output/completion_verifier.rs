@@ -41,6 +41,10 @@ impl Guardrail for CompletionVerifier {
         HookPoint::Output
     }
 
+    fn can_refuse(&self) -> bool {
+        self.review.has_judge()
+    }
+
     async fn check(&self, event: &GuardEvent<'_>, ctx: &CallContext) -> Verdict {
         match self.review.findings(event, ctx).await {
             None => Verdict::Allow,

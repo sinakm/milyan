@@ -777,7 +777,8 @@ async fn an_answer_refused_once_more_than_the_policy_allows_ends_the_session() {
     );
     // The third scripted reply was never asked for.
     assert_eq!(model.requests().len(), 2);
-    assert_eq!(outcome.final_text, "Really all done.");
+    // No answer was accepted, so the session has none.
+    assert_eq!(outcome.final_text, "");
 }
 
 #[tokio::test]

@@ -24,6 +24,11 @@ impl Guardrail for DataLeakage {
         HookPoint::Output
     }
 
+    /// A stub that held back the text would only cost the live stream.
+    fn can_refuse(&self) -> bool {
+        false
+    }
+
     async fn check(&self, _event: &GuardEvent<'_>, _ctx: &CallContext) -> Verdict {
         Verdict::Allow
     }

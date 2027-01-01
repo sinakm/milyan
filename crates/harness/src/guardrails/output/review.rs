@@ -112,6 +112,11 @@ impl Review {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Without a judge nothing is reviewed.
+    pub fn has_judge(&self) -> bool {
+        self.judge.is_some()
+    }
+
     /// Hears a record on behalf of the check named `check`.
     pub fn record(&self, check: &'static str, record: &Record<'_>) {
         let mut state = self.state();

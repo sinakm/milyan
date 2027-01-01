@@ -2111,6 +2111,140 @@ fn call(id: &str, name: &str, input: serde_json::Value) -> ModelEvent {
     })
 }
 
+fn refuses(word: &'static str) -> Pipeline {
+    only(Fixed {
+        hook: HookPoint::Output,
+        word,
+        verdict: Verdict::Block {
+            reason: "not true".into(),
+        },
+    })
+}
+
+/// A reply of one text in two pieces, as an endpoint streams it.
+fn says_in_pieces(first: &str, second: &str) -> Vec<ModelEvent> {
+    vec![
+        ModelEvent::TextDelta(first.into()),
+        ModelEvent::TextDelta(second.into()),
+        ModelEvent::Done {
+            stop_reason: StopReason::EndTurn,
+            usage: USAGE,
+        },
+    ]
+}
+
+fn text_shown(seen: &Recorder) -> Vec<String> {
+    seen.0
+        .lock()
+        .expect("lock")
+        .iter()
+        .filter_map(|line| line.strip_prefix("text ").map(String::from))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_refused_answer_is_never_shown() {
+    let mut looks = vec![ModelEvent::TextDelta("I look first.".into())];
+    looks.extend(asks("call-1", "shell", json!({"command": "true"})));
+    let replies = vec![
+        looks,
+        says_in_pieces("All tests", " pass."),
+        says("No test was run."),
+    ];
+    let Setup {
+        mut session,
+        dir: _dir,
+        ..
+    } = setup(replies, refuses("All tests pass")).await;
+    let seen = Arc::new(Recorder::default());
+    session.observer = seen.clone();
+
+    let outcome = session.run("fix it").await.expect("runs");
+
+    assert_eq!(outcome.final_text, "No test was run.");
+    assert_eq!(
+        *seen.0.lock().expect("lock"),
+        [
+            // What the agent says while it works comes before the work.
+            "text I look first.",
+            "start shell",
+            "finish shell error=false",
+            "guardrail fixed",
+            "text No test was run.",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_refused_answer_is_not_the_result_of_a_session_that_ends_there() {
+    let Setup { mut session, .. } =
+        setup(vec![says("All tests pass.")], refuses("All tests pass")).await;
+    session.max_steps = 1;
+    let outcome = session.run("fix it").await.expect("runs");
+    assert_eq!(outcome.stop, Stop::StepLimit);
+    assert_eq!(outcome.final_text, "");
+}
+
+#[tokio::test]
+async fn a_reply_that_was_cut_off_is_checked_before_it_is_shown() {
+    for (text, shown) in [("All tests pass, and", false), ("I changed", true)] {
+        let cut = vec![
+            ModelEvent::TextDelta(text.into()),
+            ModelEvent::Done {
+                stop_reason: StopReason::MaxTokens,
+                usage: USAGE,
+            },
+        ];
+        let Setup { mut session, .. } = setup(vec![cut], refuses("All tests pass")).await;
+        let seen = Arc::new(Recorder::default());
+        session.observer = seen.clone();
+
+        let outcome = session.run("fix it").await.expect("runs");
+
+        assert_eq!(outcome.stop, Stop::MaxTokens);
+        assert_eq!(text_shown(&seen).len(), usize::from(shown), "{text}");
+        assert_eq!(outcome.final_text, if shown { text } else { "" });
+    }
+}
+
+#[tokio::test]
+async fn the_text_beside_a_refused_end_tool_call_is_never_shown() {
+    let ends = |text: &str, id| {
+        let mut reply = vec![ModelEvent::TextDelta(text.into())];
+        reply.extend(tool_use(vec![call(id, "all_done", json!({}))]));
+        reply
+    };
+    let replies = vec![
+        ends("All tests pass.", "call-1"),
+        ends("No test was run.", "call-2"),
+    ];
+    let (Setup { mut session, .. }, _end) =
+        with_end_tools(replies, refuses("All tests pass")).await;
+    let seen = Arc::new(Recorder::default());
+    session.observer = seen.clone();
+
+    let outcome = session.run("fix it").await.expect("runs");
+
+    assert_eq!(outcome.stop, Stop::Completed);
+    assert_eq!(text_shown(&seen), ["No test was run."]);
+    assert_eq!(outcome.final_text, "No test was run.");
+}
+
+#[tokio::test]
+async fn text_is_streamed_as_it_comes_when_no_check_can_refuse_it() {
+    // The shipped checks on the answer are on, and without a judge none of
+    // them can refuse one.
+    let yaml = DEVELOPMENT.replace(": false", ": true");
+    let replies = vec![says_in_pieces("All tests", " pass.")];
+    let Setup { mut session, .. } = setup(replies, shipped(&yaml)).await;
+    let seen = Arc::new(Recorder::default());
+    session.observer = seen.clone();
+
+    session.run("fix it").await.expect("runs");
+
+    assert_eq!(text_shown(&seen), ["All tests", " pass."]);
+}
+
 #[tokio::test]
 async fn nothing_runs_after_the_call_that_ends_the_session() {
     let writes = |id, path| {

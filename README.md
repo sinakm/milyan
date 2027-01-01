@@ -252,8 +252,11 @@ says how much of the totals they are.
 | `completion_verifier` | Final answer of the main agent | Compares what the answer says was done with the log of tool calls the harness kept. An answer that claims a change, a command or a passing test run the log does not show goes back to the agent with the reason. |
 | `objective_drift` | Final answer of the main agent | Asks whether the work served the task. Work on something else, or well beyond the task, goes back to the agent. |
 
-The two checks on the final answer share one call of the judge. The policy
-sets how the checks act:
+The two checks on the final answer share one call of the judge. While one of
+them is on and there is a judge, the agent's text is not streamed: a reply is
+shown whole, an answer only after the checks accepted it. A refused answer is
+never shown and is never the session's result. Tool calls are still shown as
+they run. The policy sets how the checks act:
 
 ```yaml
 judge:

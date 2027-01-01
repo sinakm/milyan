@@ -130,6 +130,12 @@ pub trait Guardrail: Send + Sync {
         None
     }
 
+    /// Whether this check can refuse anything as it is set up. While a check
+    /// on the output can, the session shows no text before its verdict.
+    fn can_refuse(&self) -> bool {
+        true
+    }
+
     /// Hears what happened in the session. Does nothing by default.
     fn record(&self, _record: &Record<'_>) {}
 }

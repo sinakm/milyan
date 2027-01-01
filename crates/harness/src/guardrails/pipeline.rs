@@ -78,6 +78,13 @@ impl Pipeline {
         }
     }
 
+    /// Whether a check can refuse what the agent says.
+    pub fn can_refuse_output(&self) -> bool {
+        self.checks
+            .iter()
+            .any(|check| check.hook() == HookPoint::Output && check.can_refuse())
+    }
+
     /// The longest reply every check would let the request have. `None`: no
     /// check limits it.
     pub fn output_room(&self, request: &ModelRequest) -> Option<u64> {

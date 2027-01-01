@@ -3713,7 +3713,7 @@ networkpolicy  milyan-s-1798756096909-1-36664-proxy  15s  this machine, process 
 </section>
 <section id="step-30">
 <h2>Step 30: Fixes from a code review</h2>
-<p>A review of the whole harness found six faults in how a session ends, what it may spend and what it reports. Each was confirmed in the code, got a test that failed, and was then fixed.</p>
+<p>A review of the whole harness found six faults in how a session ends, what it may spend and what it reports. Each was confirmed in the code and fixed, with tests that keep it from coming back.</p>
 <h3>A run that breaks off keeps its numbers</h3>
 <p>A session that ended in an error returned only the error. A benchmark run that made 50 model calls and failed on the next one was reported with no steps, no tokens and no known cost.</p>
 <p><code>Session::run_measured</code> now returns what the session did next to how it ended, and the benchmark runner uses it. <code>Session::run</code> is unchanged for its callers.</p>
@@ -3754,6 +3754,15 @@ networkpolicy  milyan-s-1798756096909-1-36664-proxy  15s  this machine, process 
 <li>The policy key <code>judge.onError</code> decides what happens then, as for any question without an answer: <code>allow</code> lets the text through, <code>block</code> refuses it.</li>
 <li>Every model call now goes through the same budget: the agent, its subagents, summaries of the history, and the judge.</li>
 </ul>
+<h3>A refused answer is not shown</h3>
+<p>The model’s text was printed as it arrived, and the checks on the answer ran afterwards. A person, or a program that reads the output, could act on an answer that was then refused.</p>
+<ul>
+<li>While a check can refuse an answer, the session holds the text of each reply back. What the agent says between tool calls is shown before the calls run. An answer is shown after the checks accepted it.</li>
+<li>A refused answer is not the session’s result either, also when the step limit ends the session right after it.</li>
+<li>A reply that was cut off is checked too before it is shown.</li>
+<li>Without such a check the text still appears as it arrives. The stubs <code>test_integrity</code> and <code>data_leakage</code> refuse nothing, so they do not hold text back.</li>
+</ul>
+<p class="note">Two limits. In a session with end tools, the text beside tool calls is shown after the calls, because a call may turn it into an answer. And the input of an end tool call appears in the progress line of that call before the checks have judged it.</p>
 <!-- step 30 ends here -->
 </section>
 </main>
