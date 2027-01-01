@@ -128,6 +128,8 @@ impl Launcher for TempLauncher {
             "b-talks" => only_talks(),
             // The script is empty, so the first model call fails.
             "c-model-down" => vec![],
+            // The second model call fails.
+            "e-breaks-off" => writes_the_file().into_iter().take(1).collect(),
             _ => return Err(Error::Sandbox("no room for another sandbox".into())),
         };
         let dir = TempDir::new().expect("temp dir");
@@ -257,6 +259,28 @@ async fn runner_runs_every_task_every_repeat_and_scores_each() {
         results[6].error.as_deref(),
         Some("sandbox error: no room for another sandbox")
     );
+}
+
+#[tokio::test]
+async fn a_run_that_breaks_off_reports_what_it_used_until_then() {
+    let tasks = task_dir(&["e-breaks-off"]);
+    let adapter = LocalTasks::load(tasks.path()).expect("loads");
+    let results = Runner::default()
+        .run(&adapter, &TempLauncher::default(), &|_| {})
+        .await
+        .expect("runs");
+
+    let broke = &results[0];
+    assert_eq!(
+        broke.error.as_deref(),
+        Some("model call failed: the script has no more replies")
+    );
+    assert_eq!(broke.solved, None);
+    assert_eq!(broke.stop, None);
+    // The first call ended and is counted. The second was made and failed.
+    assert_eq!(broke.steps, 2);
+    assert_eq!(broke.usage, USAGE);
+    assert_eq!(broke.cost_micro_usd, Some(2_000));
 }
 
 #[tokio::test]

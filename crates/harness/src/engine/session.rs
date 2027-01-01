@@ -107,6 +107,53 @@ pub struct RunOutcome {
     pub metrics: SessionMetrics,
 }
 
+/// What a session did, also when the harness could not carry it through.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Measured {
+    /// Why the session ended. `Err` means the harness itself failed.
+    pub ended: Result<Stop>,
+    /// Text of the model's last reply.
+    pub final_text: String,
+    /// Model calls made, a failed last one included.
+    pub steps: u32,
+    /// What every call that ended used. What a failed or dropped model call
+    /// used is not known here, as no endpoint reported it.
+    pub metrics: SessionMetrics,
+}
+
+/// How far a session has come.
+#[derive(Default)]
+struct Progress {
+    final_text: String,
+    steps: u32,
+}
+
+/// Counts for a piece of work, added to a larger count when this is dropped.
+/// So they are not lost when the work fails, or is itself dropped at the time
+/// limit.
+struct Counted<'a, 'm> {
+    metrics: SessionMetrics,
+    into: &'a Mutex<&'m mut SessionMetrics>,
+}
+
+impl<'a, 'm> Counted<'a, 'm> {
+    fn new(into: &'a Mutex<&'m mut SessionMetrics>) -> Self {
+        Self {
+            metrics: SessionMetrics::default(),
+            into,
+        }
+    }
+}
+
+impl Drop for Counted<'_, '_> {
+    fn drop(&mut self) {
+        self.into
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .merge(&self.metrics);
+    }
+}
+
 /// Watches a session as it runs. Every method does nothing by default, so an
 /// observer implements only what it wants to see.
 pub trait Observer: Send + Sync {
@@ -277,12 +324,41 @@ impl Session {
     /// endpoint was unreachable, a tool source broke. A task the model could
     /// not finish is `Ok` with a [`Stop`] that says why.
     pub async fn run(&self, task: &str) -> Result<RunOutcome> {
-        self.run_under(task, None).await
+        let measured = self.run_measured(task).await;
+        Ok(RunOutcome {
+            stop: measured.ended?,
+            final_text: measured.final_text,
+            steps: measured.steps,
+            metrics: measured.metrics,
+        })
     }
 
-    /// [`Session::run`] with the span the session's span belongs under: the
-    /// tool call that started a subagent.
-    async fn run_under(&self, task: &str, parent: Option<SpanId>) -> Result<RunOutcome> {
+    /// [`Session::run`] for a caller that also wants to know what a failed
+    /// session used.
+    pub async fn run_measured(&self, task: &str) -> Measured {
+        let mut progress = Progress::default();
+        let mut metrics = SessionMetrics::default();
+        let ended = self
+            .run_under(task, None, &mut progress, &mut metrics)
+            .await;
+        Measured {
+            ended,
+            final_text: progress.final_text,
+            steps: progress.steps,
+            metrics,
+        }
+    }
+
+    /// Runs the task with the span the session's span belongs under: the
+    /// tool call that started a subagent. `progress` and `metrics` are kept
+    /// up to date as it runs.
+    async fn run_under(
+        &self,
+        task: &str,
+        parent: Option<SpanId>,
+        progress: &mut Progress,
+        metrics: &mut SessionMetrics,
+    ) -> Result<Stop> {
         let telemetry = &self.telemetry;
         let agent = self.ctx.agent.as_str();
         let span =
@@ -299,76 +375,54 @@ impl Session {
         for (key, value) in &self.labels {
             telemetry.set_attribute(span, key, text(value));
         }
-        let outcome = self.run_steps(task, span).await;
-        match &outcome {
-            Ok(outcome) => {
-                let usage = outcome.metrics.usage;
-                telemetry.set_attribute(span, "milyan.stop", text(outcome.stop.label()));
-                telemetry.set_attribute(span, "milyan.steps", count(u64::from(outcome.steps)));
-                telemetry.set_attribute(
-                    span,
-                    "milyan.tool_calls",
-                    count(outcome.metrics.tool_calls),
-                );
-                telemetry.set_attribute(
-                    span,
-                    "gen_ai.usage.input_tokens",
-                    count(usage.input_tokens),
-                );
-                telemetry.set_attribute(
-                    span,
-                    "milyan.usage.cached_input_tokens",
-                    count(usage.cached_input_tokens),
-                );
-                telemetry.set_attribute(
-                    span,
-                    "gen_ai.usage.output_tokens",
-                    count(usage.output_tokens),
-                );
-                if let Some(cost) = outcome.metrics.cost() {
-                    telemetry.set_attribute(span, "milyan.cost_micro_usd", count(cost));
-                }
-                if outcome.metrics.judge_calls > 0 {
-                    telemetry.set_attribute(
-                        span,
-                        "milyan.judge.calls",
-                        count(outcome.metrics.judge_calls),
-                    );
-                    telemetry.set_attribute(
-                        span,
-                        "milyan.judge.tokens",
-                        count(outcome.metrics.judge_tokens),
-                    );
-                }
+        let ended = self.run_steps(task, span, progress, metrics).await;
+        self.count_judge(metrics);
+        let usage = metrics.usage;
+        telemetry.set_attribute(span, "milyan.steps", count(u64::from(progress.steps)));
+        telemetry.set_attribute(span, "milyan.tool_calls", count(metrics.tool_calls));
+        telemetry.set_attribute(span, "gen_ai.usage.input_tokens", count(usage.input_tokens));
+        telemetry.set_attribute(
+            span,
+            "milyan.usage.cached_input_tokens",
+            count(usage.cached_input_tokens),
+        );
+        telemetry.set_attribute(
+            span,
+            "gen_ai.usage.output_tokens",
+            count(usage.output_tokens),
+        );
+        if let Some(cost) = metrics.cost() {
+            telemetry.set_attribute(span, "milyan.cost_micro_usd", count(cost));
+        }
+        if metrics.judge_calls > 0 {
+            telemetry.set_attribute(span, "milyan.judge.calls", count(metrics.judge_calls));
+            telemetry.set_attribute(span, "milyan.judge.tokens", count(metrics.judge_tokens));
+        }
+        match &ended {
+            Ok(stop) => {
+                telemetry.set_attribute(span, "milyan.stop", text(stop.label()));
                 // A session that did not complete is worth finding in a
                 // backend, so it is marked as failed there.
-                if outcome.stop != Stop::Completed {
-                    telemetry.set_attribute(span, ERROR_ATTRIBUTE, text(outcome.stop.label()));
+                if *stop != Stop::Completed {
+                    telemetry.set_attribute(span, ERROR_ATTRIBUTE, text(stop.label()));
                 }
             }
             Err(_) => telemetry.set_attribute(span, ERROR_ATTRIBUTE, text("harness_error")),
         }
         telemetry.end_span(span);
-        outcome
+        ended
     }
 
-    async fn run_steps(&self, task: &str, session_span: SpanId) -> Result<RunOutcome> {
+    async fn run_steps(
+        &self,
+        task: &str,
+        session_span: SpanId,
+        progress: &mut Progress,
+        metrics: &mut SessionMetrics,
+    ) -> Result<Stop> {
         let agent = &self.ctx.agent;
-        let mut metrics = SessionMetrics::default();
-        let mut final_text = String::new();
-        let mut steps = 0;
-        let outcome = |stop, final_text, steps, mut metrics: SessionMetrics| {
-            self.count_judge(&mut metrics);
-            Ok(RunOutcome {
-                stop,
-                final_text,
-                steps,
-                metrics,
-            })
-        };
-
         if let Some(stop) = self.refused(&GuardEvent::Input(task)).await {
-            return outcome(stop, final_text, steps, metrics);
+            return Ok(stop);
         }
         self.guardrails.record(&Record::Task {
             ctx: &self.ctx,
@@ -381,28 +435,28 @@ impl Session {
         let deadline = self
             .max_wall_time
             .map(|limit| tokio::time::Instant::now() + limit);
-        while steps < self.max_steps {
-            steps += 1;
+        while progress.steps < self.max_steps {
+            progress.steps += 1;
             let step_span = self.telemetry.start_span(
                 SpanKind::Step,
-                &format!("step {steps}"),
+                &format!("step {}", progress.steps),
                 Some(session_span),
             );
             // Closes the step span on every way out of this pass.
-            let step = self.step(step_span, &mut metrics, &mut final_text);
+            let step = self.step(step_span, metrics, &mut progress.final_text);
             let step = match deadline {
                 None => Some(step.await),
                 Some(deadline) => tokio::time::timeout_at(deadline, step).await.ok(),
             };
             self.telemetry.end_span(step_span);
             let Some(step) = step else {
-                return outcome(Stop::TimeLimit, final_text, steps, metrics);
+                return Ok(Stop::TimeLimit);
             };
             if let Some(stop) = step? {
-                return outcome(stop, final_text, steps, metrics);
+                return Ok(stop);
             }
         }
-        outcome(Stop::StepLimit, final_text, steps, metrics)
+        Ok(Stop::StepLimit)
     }
 
     /// One pass of the loop. `Some(stop)` ends the session.
@@ -455,18 +509,18 @@ impl Session {
                 // Subagents that run beside others each work in a
                 // workspace of their own.
                 let apart = now.len() > 1;
-                let ran = join_all(now.iter().map(|call| async move {
-                    let mut metrics = SessionMetrics::default();
-                    let ran = self.run_tool(call, span, &mut metrics, apart).await;
-                    (ran, metrics)
+                // Each counts for itself, and its work is counted here
+                // however it ends.
+                let shared = Mutex::new(&mut *metrics);
+                let ran = join_all(now.iter().map(|call| {
+                    let shared = &shared;
+                    async move {
+                        let mut counted = Counted::new(shared);
+                        self.run_tool(call, span, &mut counted.metrics, apart).await
+                    }
                 }))
                 .await;
-                // All of them have ended; their work is counted before
-                // any of them can end the session.
-                for (_, used) in &ran {
-                    metrics.merge(used);
-                }
-                for (ran, _) in ran {
+                for ran in ran {
                     match ran? {
                         Ok(result) => results.push(ContentBlock::ToolResult(result)),
                         Err(stop) => return Ok(Some(stop)),
@@ -654,17 +708,23 @@ impl Session {
             };
             self.observer.subagent_started(agent.as_str(), task);
             metrics.subagents += 1;
-            let outcome = child.run_under(task, Some(span)).await;
+            let mut progress = Progress::default();
+            let ended = {
+                let shared = Mutex::new(&mut *metrics);
+                let mut counted = Counted::new(&shared);
+                child
+                    .run_under(task, Some(span), &mut progress, &mut counted.metrics)
+                    .await
+            };
             // Whatever became of the subagent, its fork is brought back
             // and removed.
             let joined = match (&self.workspaces, fork) {
                 (Some(workspaces), Some(fork)) => Some(workspaces.join(fork).await),
                 _ => None,
             };
-            let outcome = outcome?;
-            metrics.merge(&outcome.metrics);
-            self.observer
-                .subagent_finished(agent.as_str(), &outcome.stop);
+            let stop = ended?;
+            let final_text = progress.final_text;
+            self.observer.subagent_finished(agent.as_str(), &stop);
 
             // What became of its file changes is part of the answer.
             let (files, files_lost) = match &joined {
@@ -709,20 +769,20 @@ impl Session {
             let result =
                 |content: String, is_error: bool| result(content + &files, is_error || files_lost);
 
-            Ok(match &outcome.stop {
-                Stop::Completed if outcome.final_text.trim().is_empty() => {
+            Ok(match &stop {
+                Stop::Completed if final_text.trim().is_empty() => {
                     result("(the subagent finished and gave no answer)".into(), true)
                 }
-                Stop::Completed => result(outcome.final_text, false),
+                Stop::Completed => result(final_text, false),
                 stop => {
                     let why = match stop.detail() {
                         Some(detail) => format!("{} ({detail})", stop.label()),
                         None => stop.label().to_string(),
                     };
                     let mut content = format!("The subagent stopped before it finished: {why}.");
-                    if !outcome.final_text.trim().is_empty() {
+                    if !final_text.trim().is_empty() {
                         content.push_str("\nWhat it last said:\n");
-                        content.push_str(&outcome.final_text);
+                        content.push_str(&final_text);
                     }
                     result(content, true)
                 }

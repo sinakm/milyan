@@ -125,7 +125,6 @@
 <li>Each table comes from the build guide step it links to, which records the conditions. The steps were measured at different times, on different versions of the harness.</li>
 <li>The raw <code>results.jsonl</code> files of these runs are not in the repository, so the figures cannot be checked from it.</li>
 <li>A task counts as solved when its own check exits with code 0. A run that fails before scoring counts as not solved.</li>
-<li>Known fault: a run that ends in an error reports no tokens or steps, even when it used some.</li>
 </ul>
 <p>To run the sample tasks yourself:</p>
 <pre><code>cargo run -p milyan -- bench --config my-config.yaml --tasks bench/tasks --repeats 3 --concurrency 3</code></pre>

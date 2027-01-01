@@ -157,14 +157,14 @@ async fn run_one(
     let scored = async {
         adapter.prepare(task, sandbox.as_ref()).await?;
         let started = Instant::now();
-        let outcome = session.run(&task.instruction).await;
+        let measured = session.run_measured(&task.instruction).await;
         result.wall_time = started.elapsed();
-        let outcome = outcome?;
-        result.steps = outcome.steps;
-        result.usage = outcome.metrics.usage;
-        result.rate_limit_wait = outcome.metrics.rate_limit_wait;
-        result.cost_micro_usd = outcome.metrics.cost();
-        result.stop = Some(outcome.stop);
+        // Before the error: a run that broke off used tokens too.
+        result.steps = measured.steps;
+        result.usage = measured.metrics.usage;
+        result.rate_limit_wait = measured.metrics.rate_limit_wait;
+        result.cost_micro_usd = measured.metrics.cost();
+        result.stop = Some(measured.ended?);
         adapter.score(task, sandbox.as_ref()).await
     }
     .await;

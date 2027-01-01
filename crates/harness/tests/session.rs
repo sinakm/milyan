@@ -1660,6 +1660,45 @@ async fn a_subagent_that_does_not_finish_is_a_failed_call_with_the_reason() {
 }
 
 #[tokio::test]
+async fn what_a_subagent_used_is_counted_however_the_session_ends() {
+    // The subagent's first call is answered. Its second one fails in one
+    // session, and in the other the time runs out while its tool runs.
+    for time_limit in [false, true] {
+        let model = Routed::new(move |request| {
+            match (is_subagent(request), request.messages.len()) {
+                (false, _) => tool_use(vec![delegates("call-1", "look around")]),
+                (true, 1) if time_limit => {
+                    asks("sub-call-1", "shell", json!({"command": "sleep 20"}))
+                }
+                (true, 1) => asks("sub-call-1", "shell", json!({"command": "echo 1"})),
+                // A stream that ends without a result.
+                (true, _) => Vec::new(),
+            }
+        });
+        let (mut session, _dir) =
+            with_subagents(model.clone(), DEVELOPMENT, Subagents::new(1, 4)).await;
+        if time_limit {
+            session.max_wall_time = Some(Duration::from_millis(600));
+        }
+
+        let measured = session.run_measured("try").await;
+
+        match measured.ended {
+            Ok(stop) => assert_eq!((time_limit, stop), (true, Stop::TimeLimit)),
+            Err(error) => assert!(!time_limit, "{error}"),
+        }
+        assert_eq!(measured.steps, 1);
+        assert_eq!(measured.metrics.model_calls, 2);
+        assert_eq!(
+            measured.metrics.usage.input_tokens,
+            2 * USAGE.input_tokens,
+            "time limit: {time_limit}"
+        );
+        assert_eq!(measured.metrics.subagents, 1);
+    }
+}
+
+#[tokio::test]
 async fn subagents_nest_as_deep_as_the_policy_says_and_no_deeper() {
     // Every agent that is offered the tool passes the task on.
     let model = Routed::new(|request| {

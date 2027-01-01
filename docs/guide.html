@@ -66,6 +66,7 @@ figure{margin:1.5rem 0}figcaption{color:var(--mut);font-size:.9rem;margin-top:.5
 <li><a href="#step-27">Step 27: Sweep</a></li>
 <li><a href="#step-28">Step 28: Event stream</a></li>
 <li><a href="#step-29">Step 29: Agent from a program</a></li>
+<li><a href="#step-30">Step 30: Fixes from a code review</a></li>
 </ul>
 </nav>
 <main>
@@ -73,7 +74,7 @@ figure{margin:1.5rem 0}figcaption{color:var(--mut);font-size:.9rem;margin-top:.5
 <p>How the harness was designed and built, one step at a time. The <a href="https://github.com/sinakm/milyan#readme">README</a> says how to use it; this page says how it came to be.</p>
 <section id="now">
 <h2>Where it stands</h2>
-<p>Last updated <time datetime="2027-01-01">1 January 2027</time>. Steps 1 to 29 are built.</p>
+<p>Last updated <time datetime="2027-01-01">1 January 2027</time>. Steps 1 to 30 are built.</p>
 <h3>Still open</h3>
 <ul>
 <li>Three guardrail checks are in place but always allow: <code>sensitive_data</code>, <code>test_integrity</code> and <code>data_leakage</code>.</li>
@@ -3709,6 +3710,16 @@ networkpolicy  milyan-s-1798756096909-1-36664-proxy  15s  this machine, process 
 <tr><td>A live model</td><td>Not checked</td></tr>
 </tbody></table>
 </div>
+</section>
+<section id="step-30">
+<h2>Step 30: Fixes from a code review</h2>
+<p>A review of the whole harness found six faults in how a session ends, what it may spend and what it reports. Each was confirmed in the code, got a test that failed, and was then fixed.</p>
+<h3>A run that breaks off keeps its numbers</h3>
+<p>A session that ended in an error returned only the error. A benchmark run that made 50 model calls and failed on the next one was reported with no steps, no tokens and no known cost.</p>
+<p><code>Session::run_measured</code> now returns what the session did next to how it ended, and the benchmark runner uses it. <code>Session::run</code> is unchanged for its callers.</p>
+<p>The counts of a subagent, and of calls that run side by side, are added to the session’s when that work is dropped, so they also survive an error and the time limit. Before, a session that hit its time limit while a subagent worked lost everything the subagent had used.</p>
+<p class="note">A model call that itself failed or was dropped is still not counted: no endpoint reported what it used.</p>
+<!-- step 30 ends here -->
 </section>
 </main>
 </div>
