@@ -99,6 +99,14 @@ impl EndTools {
     pub fn ended(&self) -> Option<Ended> {
         self.ended.lock().ok().and_then(|ended| ended.clone())
     }
+
+    /// Forgets that call: a check did not accept the model's work, so the
+    /// session has not ended that way.
+    pub fn reopen(&self) {
+        if let Ok(mut ended) = self.ended.lock() {
+            *ended = None;
+        }
+    }
 }
 
 /// The first required field the input lacks or leaves empty.

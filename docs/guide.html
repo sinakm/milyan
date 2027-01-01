@@ -3719,6 +3719,14 @@ networkpolicy  milyan-s-1798756096909-1-36664-proxy  15s  this machine, process 
 <p><code>Session::run_measured</code> now returns what the session did next to how it ended, and the benchmark runner uses it. <code>Session::run</code> is unchanged for its callers.</p>
 <p>The counts of a subagent, and of calls that run side by side, are added to the session’s when that work is dropped, so they also survive an error and the time limit. Before, a session that hit its time limit while a subagent worked lost everything the subagent had used.</p>
 <p class="note">A model call that itself failed or was dropped is still not counted: no endpoint reported what it used.</p>
+<h3>An end tool ends the session at once</h3>
+<p>When a reply held several tool calls and one of them was an end tool, the calls after it still ran. A task reported as completed also skipped the output checks that a plain answer goes through.</p>
+<ul>
+<li>Calls after the end tool are not run. Each gets a result that says so, as model endpoints want a result for every call.</li>
+<li>A call that means <code>completed</code> goes through the output checks: the model’s text and the input of the call. When a check refuses it, the session goes on and the model is told why.</li>
+<li>A call that means <code>failed</code> is not checked. An agent that gives up claims nothing that could be wrong.</li>
+<li>When a check ends the session, <code>ended_by</code> stays empty, so the task is not reported as completed.</li>
+</ul>
 <!-- step 30 ends here -->
 </section>
 </main>

@@ -31,7 +31,7 @@ use crate::telemetry::metrics::SessionMetrics;
 use crate::telemetry::otlp::ERROR_ATTRIBUTE;
 use crate::telemetry::{AttrValue, SpanId, SpanKind, Telemetry};
 use crate::tools::NestedCalls;
-use crate::tools::end::EndTools;
+use crate::tools::end::{EndTools, Ended, Means};
 use crate::tools::router::ToolRouter;
 use crate::{Error, Result};
 
@@ -300,7 +300,10 @@ pub struct Session {
     /// found by what the session was for: a benchmark task, a run number.
     pub labels: Vec<(&'static str, String)>,
     /// Tools by which the model says how the task ended. A call to one
-    /// ends the session. `None`: the model's last answer ends it.
+    /// ends the session: no later call of the same reply runs. A call that
+    /// says the task is completed is checked like an answer first, and the
+    /// session goes on when a check refuses it. `None`: the model's last
+    /// answer ends the session.
     pub end_tools: Option<Arc<EndTools>>,
 }
 
@@ -526,6 +529,45 @@ impl Session {
                         Err(stop) => return Ok(Some(stop)),
                     }
                 }
+                if self.ended().is_some() {
+                    break;
+                }
+            }
+            let mut stop = None;
+            if let Some(ended) = self.ended() {
+                stop = Some(Stop::Completed);
+                // Giving up is not an answer to check.
+                if ended.means == Means::Completed {
+                    match self.judge_answer(&end_answer(&reply.text, &ended)).await {
+                        Answer::Accepted => {}
+                        Answer::Again(note) => {
+                            stop = None;
+                            self.reopen();
+                            // In place of the result that said the session
+                            // ends now.
+                            if let Some(ContentBlock::ToolResult(result)) = results.last_mut() {
+                                result.content = note;
+                                result.is_error = true;
+                            }
+                        }
+                        Answer::End(why) => {
+                            stop = Some(why);
+                            self.reopen();
+                        }
+                    }
+                }
+                // Endpoints want a result for every call of a reply.
+                results.extend(rest.iter().map(|call| {
+                    ContentBlock::ToolResult(ToolResult {
+                        call_id: call.id.clone(),
+                        content: format!(
+                            "Not run: it came after a call that ends the session. Calls that \
+                             are still needed go before it, {} included.",
+                            call.name
+                        ),
+                        is_error: true,
+                    })
+                }));
             }
             self.context
                 .append(
@@ -536,16 +578,7 @@ impl Session {
                     },
                 )
                 .await?;
-            // The model said how the task ended. Its call and the result
-            // are in the history; nothing more is asked of it.
-            if self
-                .end_tools
-                .as_ref()
-                .is_some_and(|tools| tools.ended().is_some())
-            {
-                return Ok(Some(Stop::Completed));
-            }
-            return Ok(None);
+            return Ok(stop);
         }
 
         // Only a reply the model chose to end counts as an answer.
@@ -558,24 +591,43 @@ impl Session {
             StopReason::Other(reason) => return Ok(Some(Stop::ModelStopped { reason })),
         }
 
-        let judged = self.guard(&GuardEvent::Output(&reply.text)).await;
-        let check = judged.decided_by.unwrap_or_default();
-        match judged.verdict {
-            Verdict::Allow => Ok(Some(Stop::Completed)),
-            // The answer is refused, not the session: tell the model why and
-            // let it try again.
-            Verdict::Block { reason } | Verdict::Rewrite { reason, .. } => {
-                let note = format!("Your answer was not accepted by check {check}: {reason}");
+        match self.judge_answer(&reply.text).await {
+            Answer::Accepted => Ok(Some(Stop::Completed)),
+            Answer::Again(note) => {
                 self.context
                     .append(agent, Message::text(Role::User, note))
                     .await?;
                 Ok(None)
             }
-            Verdict::RequireApproval { prompt } => Ok(Some(Stop::Guardrail {
+            Answer::End(stop) => Ok(Some(stop)),
+        }
+    }
+
+    /// Runs the output checks on what the agent wants to end with.
+    async fn judge_answer(&self, answer: &str) -> Answer {
+        let judged = self.guard(&GuardEvent::Output(answer)).await;
+        let check = judged.decided_by.unwrap_or_default();
+        match judged.verdict {
+            Verdict::Allow => Answer::Accepted,
+            Verdict::Block { reason } | Verdict::Rewrite { reason, .. } => Answer::Again(format!(
+                "Your answer was not accepted by check {check}: {reason}"
+            )),
+            Verdict::RequireApproval { prompt } => Answer::End(Stop::Guardrail {
                 check,
                 reason: no_approval(&prompt),
-            })),
-            Verdict::Terminate { reason } => Ok(Some(Stop::Guardrail { check, reason })),
+            }),
+            Verdict::Terminate { reason } => Answer::End(Stop::Guardrail { check, reason }),
+        }
+    }
+
+    /// The call to an end tool, once there is one.
+    fn ended(&self) -> Option<Ended> {
+        self.end_tools.as_ref()?.ended()
+    }
+
+    fn reopen(&self) {
+        if let Some(tools) = &self.end_tools {
+            tools.reopen();
         }
     }
 
@@ -1286,6 +1338,23 @@ fn no_approval(prompt: &str) -> String {
     format!("approval is needed ({prompt}) and cannot be asked for at this point")
 }
 
+/// What the checks decided about the agent's answer.
+enum Answer {
+    Accepted,
+    /// The answer is refused, not the session: the model is told why and
+    /// tries again.
+    Again(String),
+    End(Stop),
+}
+
+/// What an agent that calls an end tool says: its text, and the input of
+/// the call, which often holds the answer itself.
+fn end_answer(text: &str, ended: &Ended) -> String {
+    format!("{text}\n\n{}: {}", ended.tool, ended.input)
+        .trim()
+        .to_string()
+}
+
 /// What the checks decided about one tool call.
 enum Judged {
     /// Run it. Holds the call the checks saw.
@@ -1322,7 +1391,7 @@ impl Nested<'_> {
 #[async_trait]
 impl NestedCalls for Nested<'_> {
     async fn run(&self, call: ToolCall) -> Option<ToolResult> {
-        if self.tally().stop.is_some() {
+        if self.tally().stop.is_some() || self.session.ended().is_some() {
             return None;
         }
         let failed = |content: String| ToolResult {

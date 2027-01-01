@@ -28,6 +28,7 @@ use milyan::sandbox::local::LocalDriver;
 use milyan::sandbox::{Sandbox, SandboxDriver, SandboxSpec};
 use milyan::telemetry::tracer::NoopTracer;
 use milyan::tools::builtin::BuiltinTools;
+use milyan::tools::end::EndTools;
 use milyan::tools::router::ToolRouter;
 
 const USAGE: Usage = Usage {
@@ -1998,4 +1999,142 @@ async fn a_subagent_that_does_not_finish_still_brings_its_changes_back() {
     assert_eq!(read(&dir, "one.txt"), "1\n3\n");
     assert_eq!(read(&dir, "two.txt"), "1\n3\n");
     assert_eq!(git(dir.path(), &["worktree", "list"]).lines().count(), 1);
+}
+
+// End tools.
+
+/// A session whose model can say that it is done, or that it cannot do the
+/// task.
+async fn with_end_tools(
+    replies: Vec<Vec<ModelEvent>>,
+    guardrails: Pipeline,
+) -> (Setup, Arc<EndTools>) {
+    let list = json!([
+        {"name": "all_done", "description": "The task is complete.", "means": "completed"},
+        {"name": "cannot_do", "description": "The task cannot be done.", "means": "failed"}
+    ]);
+    let end = Arc::new(
+        EndTools::new(serde_json::from_value(list).expect("end tools")).expect("end tools"),
+    );
+    let mut setup = setup(replies, guardrails).await;
+    setup.session.tools = setup.session.tools.clone().with_source(end.clone());
+    setup.session.end_tools = Some(end.clone());
+    (setup, end)
+}
+
+fn call(id: &str, name: &str, input: serde_json::Value) -> ModelEvent {
+    ModelEvent::ToolCall(ToolCall {
+        id: id.into(),
+        name: name.into(),
+        input,
+    })
+}
+
+#[tokio::test]
+async fn nothing_runs_after_the_call_that_ends_the_session() {
+    let writes = |id, path| {
+        call(
+            id,
+            "edit",
+            json!({"path": path, "old_text": "", "new_text": "x"}),
+        )
+    };
+    let reply = tool_use(vec![
+        writes("call-1", "before.txt"),
+        call("call-2", "all_done", json!({})),
+        writes("call-3", "after.txt"),
+    ]);
+    let (Setup { session, dir, .. }, end) =
+        with_end_tools(vec![reply], Pipeline::new(vec![])).await;
+
+    let outcome = session.run("write").await.expect("runs");
+
+    assert_eq!(outcome.stop, Stop::Completed);
+    assert!(end.ended().is_some());
+    assert!(dir.path().join("before.txt").exists());
+    assert!(!dir.path().join("after.txt").exists(), "a later call ran");
+    assert_eq!(outcome.metrics.tool_calls, 2);
+}
+
+#[tokio::test]
+async fn a_completed_task_is_checked_like_an_answer_and_can_be_sent_back() {
+    let check = Fixed {
+        hook: HookPoint::Output,
+        word: "sloppy",
+        verdict: Verdict::Block {
+            reason: "not finished".into(),
+        },
+    };
+    let replies = vec![
+        tool_use(vec![
+            call("call-1", "all_done", json!({"summary": "sloppy work"})),
+            call("call-2", "shell", json!({"command": "echo late"})),
+        ]),
+        tool_use(vec![call(
+            "call-3",
+            "all_done",
+            json!({"summary": "good work"}),
+        )]),
+    ];
+    let (Setup { model, session, .. }, end) = with_end_tools(replies, only(check)).await;
+
+    let outcome = session.run("work").await.expect("runs");
+
+    assert_eq!(outcome.stop, Stop::Completed);
+    assert_eq!(outcome.steps, 2);
+    // The call that stands is the one that was accepted.
+    assert_eq!(
+        end.ended().expect("ended").input,
+        json!({"summary": "good work"})
+    );
+    // The model was told why, and every call of its reply has a result.
+    let last = model.requests().pop().expect("a request");
+    let sent = results_sent(&last);
+    assert_eq!(sent.len(), 2);
+    assert!(sent.iter().all(|result| result.is_error));
+    assert_eq!(
+        sent[0].content,
+        "Your answer was not accepted by check fixed: not finished"
+    );
+    assert!(
+        sent[1].content.starts_with("Not run:"),
+        "{}",
+        sent[1].content
+    );
+}
+
+#[tokio::test]
+async fn a_task_the_model_gives_up_on_is_not_checked() {
+    let check = Fixed {
+        hook: HookPoint::Output,
+        word: "",
+        verdict: Verdict::Block {
+            reason: "never".into(),
+        },
+    };
+    let reply = tool_use(vec![call("call-1", "cannot_do", json!({}))]);
+    let (Setup { session, .. }, end) = with_end_tools(vec![reply], only(check)).await;
+
+    let outcome = session.run("work").await.expect("runs");
+
+    assert_eq!(outcome.stop, Stop::Completed);
+    assert_eq!(end.ended().expect("ended").tool, "cannot_do");
+}
+
+#[tokio::test]
+async fn a_check_that_ends_the_session_leaves_no_completed_task() {
+    let check = Fixed {
+        hook: HookPoint::Output,
+        word: "",
+        verdict: Verdict::Terminate {
+            reason: "enough".into(),
+        },
+    };
+    let reply = tool_use(vec![call("call-1", "all_done", json!({}))]);
+    let (Setup { session, .. }, end) = with_end_tools(vec![reply], only(check)).await;
+
+    let outcome = session.run("work").await.expect("runs");
+
+    assert!(matches!(outcome.stop, Stop::Guardrail { .. }));
+    assert_eq!(end.ended(), None);
 }
