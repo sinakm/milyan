@@ -530,6 +530,20 @@ fn bench_runs_each_task_in_a_fresh_directory_and_reports_cost() {
         stdout
     );
 
+    let mut about: Value =
+        serde_json::from_str(&std::fs::read_to_string(out.join("run.json")).expect("run file"))
+            .expect("json");
+    assert!(about["startedAt"].take().as_u64().expect("seconds") > 1_700_000_000);
+    assert_eq!(
+        about,
+        json!({
+            "benchmark": "local", "model": "test-model", "dialect": "anthropic", "judge": null,
+            "sandbox": "local", "policy": "policy", "codeIndex": false, "repeats": 2,
+            "concurrency": 1, "maxSteps": 50, "selected": false, "startedAt": null,
+            "version": env!("CARGO_PKG_VERSION"),
+        })
+    );
+
     // `promptCaching: true` put both markers on every request.
     let received = received.lock().expect("lock").clone();
     assert_eq!(received.len(), 4);

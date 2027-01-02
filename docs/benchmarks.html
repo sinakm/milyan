@@ -21,6 +21,8 @@
 <h1>Benchmarks</h1>
 <p class="intro">Sample runs only. The tasks are small, most of them our own, and every run used one model, <code>glm-5.4</code>. They show that the harness works and what its parts cost. They do not rank it against other harnesses. No Terminal-Bench 2 score has been measured yet.</p>
 
+<!-- runs: written by scripts/bench_page.py -->
+<!-- runs end -->
 <h2 id="solve-rate">Sample tasks</h2>
 <p>Three tasks from <a href="https://github.com/sinakm/milyan/tree/main/bench/tasks"><code>bench/tasks</code></a>, three runs each, nine sessions at once, step limit 40, Claude dialect with prompt caching. Figures are means per run.</p>
 <div class="tbl">
@@ -123,7 +125,7 @@
 <h2 id="method">Method and limits</h2>
 <ul>
 <li>Each table comes from the build guide step it links to, which records the conditions. The steps were measured at different times, on different versions of the harness.</li>
-<li>The raw <code>results.jsonl</code> files of these runs are not in the repository, so the figures cannot be checked from it.</li>
+<li>The raw <code>results.jsonl</code> files of the sample runs are not in the repository, so those figures cannot be checked from it. Newer benchmark runs link to theirs.</li>
 <li>A task counts as solved when its own check exits with code 0. A run that fails before scoring counts as not solved.</li>
 </ul>
 <p>To run the sample tasks yourself:</p>

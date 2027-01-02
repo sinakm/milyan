@@ -119,7 +119,13 @@ check: |          # shell commands; exit code 0 means solved
 
 The table goes to stdout and to `report.md` in the output directory, next to
 `results.jsonl` (one line per run) and the directory each run worked in. A run
-that stopped early, at the step limit for example, is still scored.
+that stopped early, at the step limit for example, is still scored. `run.json`
+holds the conditions: model, sandbox, policy, limits and start time.
+
+`scripts/bench_page.py add <output dir> --name <id> --title <text> --commit <rev>`
+puts a run on the [benchmarks page](https://sinakm.github.io/milyan/benchmarks.html),
+with its raw results beside it. It stops when the results hold something that
+looks private, such as a home directory or an email address.
 
 Cost is reported only for a model with a price in the config, in US dollars
 per million tokens:
@@ -1306,3 +1312,5 @@ After the boilerplate:
 27. Sweep: `milyan run` removes its sandbox when it is asked to stop, and `milyan sweep` finds and removes what a killed harness left in Docker and Kubernetes. (done)
 28. Event stream: `milyan run --events <file>` writes what a session does as JSON lines, for a program that runs the harness; and a release job builds static Linux binaries for arm64 and amd64. (done)
 29. A program gives the agent: `--task-file`, `--system-prompt-file` and `--end-tools`, so that a platform says who the agent is and the agent says how the task ended. (done)
+30. Fixes from a code review: usage of failed runs, end tools, commands still running at scoring, budget for replies and the judge, refused answers; the session split into parts. (done)
+31. Benchmark page from raw results: `run.json` and `scripts/bench_page.py`. (done)

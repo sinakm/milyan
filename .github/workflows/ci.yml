@@ -26,6 +26,11 @@ jobs:
         run: cargo fmt --all --check
       - name: Lint
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Benchmark page
+        # Its tables must be what the raw results say.
+        run: |
+          python3 -m unittest discover scripts
+          python3 scripts/bench_page.py check
       - name: Build the toolbox
         run: scripts/build-toolbox.sh
       - name: Test

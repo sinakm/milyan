@@ -23,9 +23,10 @@ The look is light only: white, black and red, with orange and yellow in the pict
 
 When a benchmark is run for publication:
 
-1. Commit its raw `results.jsonl` under `docs/benchmarks/`, and link it from `benchmarks.html`. Check it for private details first.
-2. State the model, date, commit, number of runs and conditions beside the table. Report failed runs too.
-3. Update the short tables in `README.md` and `index.html` when a headline number changes.
+1. Run `scripts/bench_page.py add <output dir> --name <id> --title <text> --commit <rev>`. It copies the raw results to `docs/benchmarks/<id>/` and writes the table with its conditions. Never edit between the two `runs` markers in `benchmarks.html`; CI compares them with the raw results.
+2. Read the raw results for private details before the commit. The script stops at what looks private, but it does not know everything.
+3. Say in a `--note` how the tasks were chosen and anything else unusual. Publish every finished run of a set, not the best one.
+4. Update the introduction of `benchmarks.html`, and the short tables in `README.md` and `index.html` when a headline number changes.
 
 This repository is public. Keep employer and client names, internal systems, personal paths, account names and credentials out of the guide and the code.
 
@@ -35,4 +36,6 @@ This repository is public. Keep employer and client names, internal systems, per
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
+python3 -m unittest discover scripts
+python3 scripts/bench_page.py check
 ```

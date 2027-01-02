@@ -240,6 +240,30 @@ impl Wiring {
             .collect()
     }
 
+    /// What a reader of benchmark numbers has to know about this setup. Names
+    /// only: no address of an endpoint, no path and no secret.
+    pub fn conditions(&self) -> serde_json::Value {
+        let asked = JUDGED_CHECKS
+            .into_iter()
+            .any(|check| self.policy.check_enabled(check));
+        let judge = self.judge.as_ref().filter(|_| asked);
+        serde_json::json!({
+            "model": self.model.model,
+            "dialect": match self.model.dialect {
+                Dialect::Openai => "openai",
+                Dialect::Anthropic => "anthropic",
+            },
+            "judge": judge.map(|judge| &judge.model),
+            "sandbox": match self.config.sandbox.driver {
+                SandboxDriverKind::Local => "local",
+                SandboxDriverKind::Docker => "docker",
+                SandboxDriverKind::Kubernetes => "kubernetes",
+            },
+            "policy": self.config.policy.file_stem().map(|name| name.to_string_lossy()),
+            "codeIndex": self.config.code_index,
+        })
+    }
+
     /// Whether the model has a price, so that runs can report a cost.
     pub fn has_price(&self) -> bool {
         self.prices.price(&self.model.model).is_some()

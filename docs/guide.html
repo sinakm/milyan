@@ -67,6 +67,7 @@ figure{margin:1.5rem 0}figcaption{color:var(--mut);font-size:.9rem;margin-top:.5
 <li><a href="#step-28">Step 28: Event stream</a></li>
 <li><a href="#step-29">Step 29: Agent from a program</a></li>
 <li><a href="#step-30">Step 30: Fixes from a code review</a></li>
+<li><a href="#step-31">Step 31: Benchmark page from raw results</a></li>
 </ul>
 </nav>
 <main>
@@ -74,7 +75,7 @@ figure{margin:1.5rem 0}figcaption{color:var(--mut);font-size:.9rem;margin-top:.5
 <p>How the harness was designed and built, one step at a time. The <a href="https://github.com/sinakm/milyan#readme">README</a> says how to use it; this page says how it came to be.</p>
 <section id="now">
 <h2>Where it stands</h2>
-<p>Last updated <time datetime="2027-01-01">1 January 2027</time>. Steps 1 to 30 are built.</p>
+<p>Last updated <time datetime="2027-01-01">1 January 2027</time>. Steps 1 to 31 are built.</p>
 <h3>Still open</h3>
 <ul>
 <li>Three guardrail checks are in place but always allow: <code>sensitive_data</code>, <code>test_integrity</code> and <code>data_leakage</code>.</li>
@@ -3776,6 +3777,25 @@ networkpolicy  milyan-s-1798756096909-1-36664-proxy  15s  this machine, process 
 </tbody></table></div>
 <p>Each part borrows from the <code>Session</code> only what it needs. The subagent manager is the exception: it holds the whole session, because a subagent is a session made from it. Code that builds a <code>Session</code> does not change. Earlier steps of this guide name <code>session.rs</code> for work that has moved to these files.</p>
 <!-- step 30 ends here -->
+</section>
+<section id="step-31">
+<h2>Step 31: Benchmark page from raw results</h2>
+<p>The tables on the benchmarks page were copied by hand, and the raw results behind them were not kept. New runs get there by a script, with their raw data beside them.</p>
+<h3>What was added</h3>
+<ul>
+<li><code>milyan bench</code> writes <code>run.json</code> next to <code>results.jsonl</code>: benchmark, model, judge, sandbox, policy name, limits, start time, and whether only some of the tasks ran. It holds no endpoint address, path or secret.</li>
+<li><code>scripts/bench_page.py add</code> copies both files to <code>docs/benchmarks/</code> and writes the table. Runs that failed before scoring count as not solved and are named. The cost is given only when it is known for every run.</li>
+<li>CI runs <code>bench_page.py check</code>. A number changed by hand fails it.</li>
+<li>The script stops at text that looks private: home directories, email addresses, keys, private addresses, internal host names. A person decides with <code>--reviewed</code>.</li>
+</ul>
+<h3>How it was checked</h3>
+<p>Seven tests of the script, and a run of the real <code>milyan bench</code> against a stand-in model endpoint. The page showed the same numbers as the <code>report.md</code> of that run. No real model was called, so the page has no new results yet.</p>
+<h3>Limits</h3>
+<ul>
+<li>The older sample tables stay as they were, copied by hand.</li>
+<li>The commit is given by the person who adds the run. Nothing proves that the harness was built from it.</li>
+<li>The patterns for private text do not find everything. The results still have to be read.</li>
+</ul>
 </section>
 </main>
 </div>

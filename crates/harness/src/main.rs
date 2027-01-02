@@ -872,15 +872,13 @@ async fn bench(args: &Args) -> Result<()> {
         Benchmark::Local => Box::new(LocalTasks::load(tasks_dir)?),
         Benchmark::TerminalBench => Box::new(TerminalBench::load(tasks_dir)?),
     };
+    let started_at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|since| since.as_secs())
+        .unwrap_or(0);
     let out = match &args.out {
         Some(out) => out.clone(),
-        None => {
-            let secs = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|since| since.as_secs())
-                .unwrap_or(0);
-            PathBuf::from(format!("bench-out/{secs}"))
-        }
+        None => PathBuf::from(format!("bench-out/{started_at}")),
     };
     let io = |error: std::io::Error| Error::Io(format!("{}: {error}", out.display()));
     std::fs::create_dir_all(&out).map_err(io)?;
@@ -919,6 +917,16 @@ async fn bench(args: &Args) -> Result<()> {
         .map(|result| format!("{}\n", json_line(result)))
         .collect();
     std::fs::write(out.join("results.jsonl"), lines).map_err(io)?;
+    let mut about = wiring.conditions();
+    about["benchmark"] = adapter.name().into();
+    about["repeats"] = args.repeats.into();
+    about["concurrency"] = args.concurrency.into();
+    about["maxSteps"] = args.max_steps.into();
+    // Only some of the tasks ran, which a score must not hide.
+    about["selected"] = (args.limit.is_some() || !args.only.is_empty()).into();
+    about["startedAt"] = started_at.into();
+    about["version"] = milyan::VERSION.into();
+    std::fs::write(out.join("run.json"), format!("{about:#}\n")).map_err(io)?;
     let table = render(&results);
     std::fs::write(out.join("report.md"), &table).map_err(io)?;
 
