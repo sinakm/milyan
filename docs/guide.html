@@ -3763,6 +3763,18 @@ networkpolicy  milyan-s-1798756096909-1-36664-proxy  15s  this machine, process 
 <li>Without such a check the text still appears as it arrives. The stubs <code>test_integrity</code> and <code>data_leakage</code> refuse nothing, so they do not hold text back.</li>
 </ul>
 <p class="note">Two limits. In a session with end tools, the text beside tool calls is shown after the calls, because a call may turn it into an answer. And the input of an end tool call appears in the progress line of that call before the checks have judged it.</p>
+<h3>The session is split into parts</h3>
+<p>The review also found that <code>engine/session.rs</code> did too much. With the fixes tested, it was split. Nothing changes in what a session does: the tests passed before and after without an edit.</p>
+<div class="tbl"><table><thead><tr><th>File in <code>engine/</code></th><th>What it does</th></tr></thead><tbody>
+<tr><td><code>session.rs</code></td><td>The loop: what happens next, and when the session ends</td></tr>
+<tr><td><code>context_manager.rs</code></td><td>Picks the messages for a request, and shrinks the history when it gets too long</td></tr>
+<tr><td><code>model_executor.rs</code></td><td>Calls the model: rate limit, budget, streamed reply, counts</td></tr>
+<tr><td><code>tool_executor.rs</code></td><td>Runs the tool calls of a reply, and the calls a script makes, each under the checks</td></tr>
+<tr><td><code>subagent_manager.rs</code></td><td>Starts subagents, and brings back the changes from their workspaces</td></tr>
+<tr><td><code>checks.rs</code></td><td>Asks the guardrails, and turns a verdict into what it means at that point</td></tr>
+<tr><td><code>observer.rs</code></td><td>The <code>Observer</code> and <code>Approver</code> traits</td></tr>
+</tbody></table></div>
+<p>Each part borrows from the <code>Session</code> only what it needs. The subagent manager is the exception: it holds the whole session, because a subagent is a session made from it. Code that builds a <code>Session</code> does not change. Earlier steps of this guide name <code>session.rs</code> for work that has moved to these files.</p>
 <!-- step 30 ends here -->
 </section>
 </main>
